@@ -263,6 +263,66 @@ export function applyScreenOrbitInput(
   state.manualOrbitCooldown = 1.8;
 }
 
+export interface PointerLockMouseBuffer {
+  accumDx: number;
+  accumDy: number;
+  eventCount: number;
+}
+
+export function createInitialPointerLockMouseBuffer(): PointerLockMouseBuffer {
+  return {
+    accumDx: 0,
+    accumDy: 0,
+    eventCount: 0,
+  };
+}
+
+/**
+ * Buffers raw HTML5 Pointer Lock `movementX` / `movementY` events between animation frames.
+ * Rejects extreme single-event hardware/OS border-warp spikes (>260px) while preserving
+ * fast flicks across 500Hz–4000Hz gaming mice.
+ */
+export function accumulatePointerLockDelta(
+  buffer: PointerLockMouseBuffer,
+  movementX: number,
+  movementY: number,
+  maxSingleEventPx = 260,
+  maxFrameAccumPx = 680
+): void {
+  const mx = Number.isFinite(movementX) ? movementX : 0;
+  const my = Number.isFinite(movementY) ? movementY : 0;
+  // Ignore extreme OS cursor-centering warp glitches (>260px in a single mouse event)
+  if (Math.abs(mx) > maxSingleEventPx || Math.abs(my) > maxSingleEventPx) {
+    return;
+  }
+  buffer.accumDx = Math.max(-maxFrameAccumPx, Math.min(maxFrameAccumPx, buffer.accumDx + mx));
+  buffer.accumDy = Math.max(-maxFrameAccumPx, Math.min(maxFrameAccumPx, buffer.accumDy + my));
+  buffer.eventCount += 1;
+}
+
+/**
+ * Consumes buffered Pointer Lock mouse movement once per render frame and feeds it
+ * directly into the critically damped camera orbit controller.
+ */
+export function flushPointerLockDelta(
+  buffer: PointerLockMouseBuffer,
+  camState: SmoothCameraState,
+  sensitivity: number,
+  minPitch = -0.18,
+  maxPitch = 1.05
+): boolean {
+  const dx = buffer.accumDx;
+  const dy = buffer.accumDy;
+  buffer.accumDx = 0;
+  buffer.accumDy = 0;
+  buffer.eventCount = 0;
+  if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) {
+    return false;
+  }
+  applyScreenOrbitInput(camState, dx, dy, sensitivity, minPitch, maxPitch);
+  return true;
+}
+
 /**
  * Feeds mouse wheel zoom deltas into the smoothed camera distance target.
  */
@@ -594,10 +654,10 @@ export function stepSmoothCameraRig(
   state.lastAnchorY = params.anchorY;
   state.lastAnchorZ = params.anchorZ;
 
-  // Critically damped follow springs: slightly tighter during high-speed superhero flight so hero stays centered
-  const posSmoothTime = params.isFlying ? 0.088 : params.isWebSwinging ? 0.095 : 0.11;
-  const posSmoothY = params.isFlying ? 0.1 : 0.13;
-  const lookSmoothTime = params.isFlying ? 0.062 : 0.075;
+  // Responsive critically damped follow springs: zero lag during fast mouse-look screen rotation
+  const posSmoothTime = params.isFlying ? 0.024 : params.isWebSwinging ? 0.026 : 0.025;
+  const posSmoothY = params.isFlying ? 0.032 : 0.04;
+  const lookSmoothTime = params.isFlying ? 0.02 : 0.022;
 
   const px = dampScalarSpring(state.posX, desiredPosX, state.posVx, posSmoothTime, dt);
   const py = dampScalarSpring(state.posY, desiredPosY, state.posVy, posSmoothY, dt);

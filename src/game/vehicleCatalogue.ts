@@ -24,7 +24,8 @@ export type CatalogueVehicleId =
   | 'orange_heli'
   | 'sky_explorer'
   | 'dreamline_train'
-  | 'batmobile';
+  | 'batmobile'
+  | 'aetheria_v01';
 
 export interface CatalogueVehicleEntry {
   id: CatalogueVehicleId;
@@ -42,6 +43,19 @@ export interface CatalogueVehicleEntry {
 }
 
 export const VEHICLE_CATALOGUE: CatalogueVehicleEntry[] = [
+  {
+    id: 'aetheria_v01',
+    name: 'AETHERIA V-01 Sky Hypercar',
+    tamilName: 'எத்தீரியா V-01 பறக்கும் ஹைப்பர்கார்',
+    category: 'air_rail',
+    badge: 'VTOL SKY HYPERCAR',
+    tagline: 'Carbon-monocoque flying hypercar with 90° tilting VTOL lift wheels, retractable gull wings, animated dihedral doors (O), flight transform (F) & 4 ceramic finishes.',
+    topSpeedLabel: '385 / 520 km/h',
+    capacityLabel: '2 Cockpit',
+    actionLabel: 'Spawn & Drive/Fly',
+    accentClass: 'from-cyan-400/35 via-sky-500/20 to-slate-950/95',
+    borderClass: 'border-cyan-300/75',
+  },
   {
     id: 'safari_jeep',
     name: 'Off-Road Safari Jeep 4x4',

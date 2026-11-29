@@ -318,6 +318,7 @@ export type SnowmanRescuePhase = 'idle' | 'approaching' | 'boarding' | 'transpor
 
 export interface SnowmanRescueState {
   phase: SnowmanRescuePhase;
+  enabled: boolean;
   oceanSwimSeconds: number;
   thresholdSeconds: number;
   jetSkiX: number;
@@ -334,6 +335,7 @@ export function createInitialSnowmanRescueState(
 ): SnowmanRescueState {
   return {
     phase: 'idle',
+    enabled: true,
     oceanSwimSeconds: 0,
     thresholdSeconds: Math.max(1, thresholdSeconds),
     jetSkiX: SNOWMAN_ISLAND_DOCK_POS.x,
@@ -343,6 +345,45 @@ export function createInitialSnowmanRescueState(
     boardingTimer: 0,
     arrivalBannerTimer: 0,
     rescuesCompleted: 0,
+  };
+}
+
+/**
+ * Immediately stops any active Snowman Jet Ski rescue and optionally disables automatic rescues
+ * so the player can swim and dive freely in the ocean without interruption.
+ */
+export function stopOceanSnowmanRescue(
+  prev: SnowmanRescueState,
+  disableAuto = true
+): SnowmanRescueState {
+  return {
+    ...prev,
+    phase: 'idle',
+    enabled: disableAuto ? false : prev.enabled,
+    oceanSwimSeconds: 0,
+    jetSkiX: SNOWMAN_ISLAND_DOCK_POS.x,
+    jetSkiZ: SNOWMAN_ISLAND_DOCK_POS.z,
+    jetSkiHeading: -Math.PI * 0.5,
+    jetSkiSpeed: 0,
+    boardingTimer: 0,
+    arrivalBannerTimer: 0,
+  };
+}
+
+/**
+ * Enables or disables the automatic ocean Snowman Jet Ski Rescue feature.
+ */
+export function setOceanSnowmanRescueEnabled(
+  prev: SnowmanRescueState,
+  enabled: boolean
+): SnowmanRescueState {
+  if (!enabled) {
+    return stopOceanSnowmanRescue(prev, true);
+  }
+  return {
+    ...prev,
+    enabled: true,
+    oceanSwimSeconds: 0,
   };
 }
 
@@ -358,6 +399,7 @@ export interface SnowmanRescueStepOutput {
  * - Tracks continuous time spent swimming in Kadalkarai Ocean.
  * - After `thresholdSeconds` (30 seconds), a Snowman on a Jet Ski speeds across the sea to the player,
  *   boards them onto the Jet Ski, and rides them directly to the new Snowman Island!
+ * - Can be stopped or disabled at any time via stopOceanSnowmanRescue / setOceanSnowmanRescueEnabled.
  */
 export function stepOceanSnowmanRescue(
   prev: SnowmanRescueState,
@@ -368,6 +410,22 @@ export function stepOceanSnowmanRescue(
     playerZ: number;
   }
 ): SnowmanRescueStepOutput {
+  if (!prev.enabled) {
+    if (prev.phase !== 'idle' || prev.oceanSwimSeconds !== 0 || prev.jetSkiSpeed !== 0) {
+      return {
+        state: stopOceanSnowmanRescue(prev, true),
+        overridePlayerPos: null,
+        justTriggeredRescue: false,
+        justArrivedAtIsland: false,
+      };
+    }
+    return {
+      state: prev,
+      overridePlayerPos: null,
+      justTriggeredRescue: false,
+      justArrivedAtIsland: false,
+    };
+  }
   const safeDt = Math.min(0.1, Math.max(0.001, params.dt));
   let justTriggeredRescue = false;
   let justArrivedAtIsland = false;

@@ -27,6 +27,10 @@ import {
   createInitialDinosaurIslandState,
   extractDinosaurIslandHud,
 } from './game/dinosaurIsland';
+import {
+  createInitialDinoSanctuaryState,
+  extractDinoSanctuaryHud,
+} from './game/dinoSanctuaryCatalog';
 import { createInitialCompanionMemory, createInitialCompanionState } from './game/companion';
 import { createInitialBusDispatchState } from './game/busHailing';
 import {
@@ -69,7 +73,12 @@ import {
 import { createInitialDirtBikeState } from './game/dirtBike';
 import { createInitialHoverGliderState } from './game/hoverGlider';
 import { WILDLIFE_SPECIES_CATALOG } from './game/wildlifeEcosystem';
-import type { OceanThemeId } from './game/gerstnerOcean';
+import type { OceanBiomeId, OceanThemeId } from './game/gerstnerOcean';
+import {
+  loadVehicleHotkeys,
+  saveVehicleHotkeys,
+  type VehicleHotkeyMap,
+} from './game/vehicleHotkeys';
 
 const INITIAL_HUD: HudSnapshot = {
   location: LOCATIONS[0],
@@ -140,6 +149,7 @@ const INITIAL_HUD: HudSnapshot = {
   canExitBus: false,
   canTransferToIceland: false,
   dinosaurIsland: extractDinosaurIslandHud(createInitialDinosaurIslandState()),
+  dinoSanctuary: extractDinoSanctuaryHud(createInitialDinoSanctuaryState(), 560, 424),
   safariCarSpeedKmh: 0,
   trainDriverMode: false,
   busDriverMode: false,
@@ -200,6 +210,7 @@ const INITIAL_HUD: HudSnapshot = {
   },
   snowmanRescue: {
     phase: 'idle',
+    enabled: true,
     oceanSwimSeconds: 0,
     thresholdSeconds: 30,
     inOceanWater: false,
@@ -227,10 +238,26 @@ const INITIAL_HUD: HudSnapshot = {
     depthM: 0,
     vignetteAlpha: 0,
     reefZoneName: null,
+    oceanBiomeId: 'coral_reef',
+    oceanBiomeName: null,
+    vignetteTintRgb: '4, 58, 86',
   },
+  autoRainClimate: true,
   trainDriverNotch: 0,
   trainGradeType: 'surface',
   stationAnnouncement: null,
+  aetheriaV01: {
+    mode: 'ground',
+    flightMorph: 0,
+    doorsOpen: false,
+    finish: 'crimson',
+    colorCycleActive: true,
+    liveSwatchHex: '#b8142c',
+    speedKmh: 0,
+    altitudeM: 0,
+    propulsionPower: 0,
+    boostActive: false,
+  },
 };
 
 export default function App() {
@@ -244,6 +271,7 @@ export default function App() {
   const [atmosphereOpen, setAtmosphereOpen] = useState(false);
   const [hudHidden, setHudHidden] = useState(false);
   const [oceanTheme, setOceanTheme] = useState<OceanThemeId>('bengal');
+  const [multiOceanMode, setMultiOceanMode] = useState<boolean>(true);
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [inspectContent, setInspectContent] = useState<InspectContent | null>(null);
@@ -252,7 +280,14 @@ export default function App() {
   const [isInspectingExhibition, setIsInspectingExhibition] = useState(false);
   const [postcards, setPostcards] = useState<PostcardRecord[]>(() => loadPostcards());
   const [hasSave, setHasSave] = useState<boolean>(() => loadJourneySave() !== null);
+  const [vehicleHotkeys, setVehicleHotkeys] = useState<VehicleHotkeyMap>(() => loadVehicleHotkeys());
   const [webglLost, setWebglLost] = useState(false);
+
+  const handleUpdateVehicleHotkeys = useCallback((next: VehicleHotkeyMap) => {
+    setVehicleHotkeys(next);
+    saveVehicleHotkeys(next);
+    engineRef.current?.setVehicleHotkeys(next);
+  }, []);
 
   useEffect(() => {
     const bodyState =
@@ -474,8 +509,24 @@ export default function App() {
   }, []);
 
   const handleSelectOceanTheme = useCallback((themeId: OceanThemeId) => {
+    setMultiOceanMode(false);
     setOceanTheme(themeId);
     engineRef.current?.setOceanTheme(themeId);
+  }, []);
+
+  const handleSetMultiOceanMode = useCallback((enabled: boolean) => {
+    setMultiOceanMode(enabled);
+    engineRef.current?.setMultiOceanMode(enabled);
+  }, []);
+
+  const handleToggleAutoRainClimate = useCallback((enabled: boolean) => {
+    engineRef.current?.setAutoRainClimate(enabled);
+  }, []);
+
+  const handleExploreOceanBiome = useCallback((biomeId: OceanBiomeId) => {
+    setMultiOceanMode(true);
+    setAtmosphereOpen(false);
+    engineRef.current?.teleportToOceanBiome(biomeId);
   }, []);
 
   const handleToggleHudHidden = useCallback(() => {
@@ -589,11 +640,14 @@ export default function App() {
           isTitleSettingsOnly
           settings={settings}
           hud={hud}
+          vehicleHotkeys={vehicleHotkeys}
+          onUpdateVehicleHotkeys={handleUpdateVehicleHotkeys}
           onUpdateSettings={handleUpdateSettings}
           onChangeWeather={handleChangeWeather}
           onChangeSeason={handleChangeSeason}
           onSetSizeMode={handleSetSizeMode}
           onToggleGiantSmall={() => engineRef.current?.toggleGiantSmall()}
+          onSetSnowmanRescueEnabled={(en) => engineRef.current?.setSnowmanRescueEnabled(en)}
           onOpenAndroidApp={() => {
             setTitleSettingsOpen(false);
             setAndroidAppModalOpen(true);
@@ -702,6 +756,8 @@ export default function App() {
             onToggleSafariJeepLights={() => engineRef.current?.toggleSafariJeepLights()}
             onToggleVtolHoverMode={() => engineRef.current?.toggleVtolHoverMode()}
             onDirtBikeRev={(active) => engineRef.current?.setDirtBikeRev(active)}
+            onDirtBikeWheelie={(active) => engineRef.current?.setDirtBikeWheelie(active)}
+            onBicycleWheelie={(active) => engineRef.current?.setBicycleWheelie(active)}
             onToggleDirtBikeKickstand={() => engineRef.current?.toggleDirtBikeKickstand()}
             onVtolVertical={(asc, desc) => engineRef.current?.setVtolVerticalInput(asc, desc)}
             onSetCameraPerspective={(cam) => engineRef.current?.setCameraPerspective(cam)}
@@ -711,8 +767,30 @@ export default function App() {
             onToggleSpiderDive={() => engineRef.current?.toggleSpiderDive()}
             onSetTrainDriverNotch={(notch) => engineRef.current?.setTrainDriverNotch(notch)}
             onJumpTrainSection={(sec) => engineRef.current?.jumpTrainToSection(sec)}
+            onCallTrainToPlayer={() => engineRef.current?.callTrainToPlayer()}
+            onExitUndergroundRoad={() => engineRef.current?.exitUndergroundRoad()}
             onBoardSubmarine={() => engineRef.current?.boardSubmarine()}
             onSetSwimDiveHold={(delta) => engineRef.current?.setSwimDiveHold(delta)}
+            onToggleAetheriaFlight={() => engineRef.current?.toggleAetheriaFlightMode()}
+            onToggleAetheriaDoors={() => engineRef.current?.toggleAetheriaDoors()}
+            onSetAetheriaFinish={(finish) => engineRef.current?.setAetheriaFinish(finish)}
+            onToggleAetheriaColorCycle={() => engineRef.current?.toggleAetheriaColorCycle()}
+            onExitAetheriaV01={() => engineRef.current?.exitAetheriaV01()}
+            onStopSnowmanRescue={() => engineRef.current?.stopSnowmanRescue(true)}
+            onSetSnowmanRescueEnabled={(en) => engineRef.current?.setSnowmanRescueEnabled(en)}
+            onSpawnDinoSanctuarySpecies={(id) => engineRef.current?.spawnDinoSanctuarySpecies(id)}
+            onVisitDinoSanctuarySpecies={(id) => engineRef.current?.visitDinoSanctuarySpecies(id)}
+            onDropDinoSanctuaryFood={(kind) => engineRef.current?.dropDinoSanctuaryFood(kind)}
+            onPetDinoSanctuaryCreature={(id) => engineRef.current?.petDinoSanctuaryCreature(id)}
+            onFeedDinoSanctuaryCreature={(id) => engineRef.current?.feedDinoSanctuaryCreature(id)}
+            onInspectNearestDinoSanctuary={() => engineRef.current?.inspectNearestDinoSanctuaryCreature()}
+            onCloseDinoSanctuaryInspector={() => engineRef.current?.selectDinoSanctuaryCreature(null)}
+            onResetDinoSanctuary={() => engineRef.current?.resetDinoSanctuaryWorld()}
+            onRefreshPopulation={() => engineRef.current?.refreshAnimalPopulation()}
+            onToggleDinosaurGate={() => engineRef.current?.toggleDinosaurGate()}
+            onGoToNorthWaterBridge={() => engineRef.current?.goToNorthWaterBridge()}
+            onTriggerDinoSanctuaryWave={() => engineRef.current?.triggerDinoSanctuaryWave()}
+            onSetDinoSanctuaryWavesEnabled={(en) => engineRef.current?.setDinoSanctuaryWavesEnabled(en)}
           />
 
           <AtmospherePanel
@@ -722,13 +800,18 @@ export default function App() {
             weather={hud.weather}
             season={hud.season}
             oceanTheme={oceanTheme}
+            multiOceanMode={multiOceanMode}
+            autoRainClimate={hud.autoRainClimate ?? true}
             temperatureC={hud.temperatureC}
             manualTemperatureC={hud.manualTemperatureC}
             dayCycleMode={settings.dayCycleMode}
             onSelectTime={(h) => engineRef.current?.setTimeHours(h)}
             onSelectWeather={handleChangeWeather}
+            onToggleAutoRainClimate={handleToggleAutoRainClimate}
             onSelectSeason={handleChangeSeason}
             onSelectOceanTheme={handleSelectOceanTheme}
+            onSetMultiOceanMode={handleSetMultiOceanMode}
+            onExploreOceanBiome={handleExploreOceanBiome}
             onSelectTemperature={(tempC) => engineRef.current?.setManualTemperatureC(tempC)}
             onChangeDayCycle={handleChangeDayCycle}
             onClose={() => setAtmosphereOpen(false)}
@@ -849,12 +932,22 @@ export default function App() {
       {mode === 'mobile_phone' && (
         <MobilePhoneModal
           hud={hud}
-          onCallBus={(dest) => engineRef.current?.callMobileBus(dest)}
+          vehicleHotkeys={vehicleHotkeys}
+          onUpdateVehicleHotkeys={handleUpdateVehicleHotkeys}
+          onCallBus={(dest, vehicleId) => engineRef.current?.callMobileBus(dest, vehicleId)}
           onCancelBus={() => engineRef.current?.cancelMobileBus()}
           onBoardDispatchedBus={() => engineRef.current?.boardDispatchedBusNow()}
-          onCallSkyTaxi={(dest) => engineRef.current?.callMobileSkyTaxi(dest)}
+          onCallSkyTaxi={(dest, aircraftId) =>
+            engineRef.current?.callMobileSkyTaxi(dest, aircraftId)
+          }
           onCancelSkyTaxi={() => engineRef.current?.cancelSkyTaxi()}
           onBoardSkyTaxi={handleBoardSkyTaxi}
+          onCallTrainToPlayer={() => engineRef.current?.callTrainToPlayer()}
+          onJumpTrainSkyBridge={() => engineRef.current?.jumpTrainToSection('sky_bridge')}
+          onEnterUndergroundRoad={(portalId, destPortalId) =>
+            engineRef.current?.enterUndergroundRoad(portalId, destPortalId)
+          }
+          onExitUndergroundRoad={() => engineRef.current?.exitUndergroundRoad()}
           onSpawnCatalogueVehicle={(vehicleId, boardNow) =>
             engineRef.current?.spawnCatalogueVehicle(vehicleId, boardNow)
           }
@@ -874,6 +967,7 @@ export default function App() {
           onGoOutsideSuperheroHouse={() => engineRef.current?.goOutsideSuperheroHouse()}
           onEnterHouseSecretVault={() => engineRef.current?.enterHomeSecretVault()}
           onExitHouseSecretVault={() => engineRef.current?.exitHomeSecretVault()}
+          onToggleDinosaurRoofDoor={() => engineRef.current?.toggleDinosaurRoofDoor()}
           onClose={() => applyMode('playing')}
         />
       )}
@@ -988,11 +1082,14 @@ export default function App() {
           isTitleSettingsOnly={false}
           settings={settings}
           hud={hud}
+          vehicleHotkeys={vehicleHotkeys}
+          onUpdateVehicleHotkeys={handleUpdateVehicleHotkeys}
           onUpdateSettings={handleUpdateSettings}
           onChangeWeather={handleChangeWeather}
           onChangeSeason={handleChangeSeason}
           onSetSizeMode={handleSetSizeMode}
           onToggleGiantSmall={() => engineRef.current?.toggleGiantSmall()}
+          onSetSnowmanRescueEnabled={(en) => engineRef.current?.setSnowmanRescueEnabled(en)}
           onOpenMobilePhone={() => applyMode('mobile_phone')}
           onOpenAndroidApp={() => setAndroidAppModalOpen(true)}
           onResume={() => applyMode('playing')}

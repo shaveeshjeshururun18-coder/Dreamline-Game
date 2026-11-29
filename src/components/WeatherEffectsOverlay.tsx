@@ -313,7 +313,7 @@ export const WeatherEffectsOverlay: React.FC<WeatherEffectsOverlayProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (suppressed) {
+    if (suppressed || weather === 'clear') {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
@@ -382,7 +382,7 @@ export const WeatherEffectsOverlay: React.FC<WeatherEffectsOverlayProps> = ({
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
-  }, [config, suppressed]);
+  }, [config, suppressed, weather]);
 
   return (
     <div

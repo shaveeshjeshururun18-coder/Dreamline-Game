@@ -73,14 +73,17 @@ import {
   togglePlayerLantern,
 } from './playerLantern';
 import {
+  accumulatePointerLockDelta,
   applyScreenOrbitInput,
   applyScreenZoomInput,
+  createInitialPointerLockMouseBuffer,
   createInitialSmoothCameraState,
   createInitialSmoothLocomotionState,
   dampAngleSpring,
   dampScalarSpring,
   filterFrameDt,
   filterMovementInput,
+  flushPointerLockDelta,
   stepSmoothCameraOrbit,
   stepSmoothCameraRig,
   stepSmoothLocomotionVisuals,
@@ -131,6 +134,7 @@ import {
   AIRPORT_RUNWAY_BOUNDS,
   AIRPORT_SPAWN,
   HERO_HQ_INTERSECTION_POS,
+  HERO_STATUES_PLAZA_POS,
   METRO_FLOOR_Y,
   METRO_MEZZANINE_Y,
   METRO_SURFACE_ENTRANCES,
@@ -147,6 +151,12 @@ import {
   stepParachuteGlide,
   stepSubwayTrainState,
 } from './airportMetro';
+import {
+  ALL_BIOME_WILDLIFE_SPECIES,
+  NATURE_SCENERY_ZONES,
+  createBiomeWildlifeActors,
+  stepBiomeWildlifeActors,
+} from './biomeWildlife';
 import {
   OCEAN_HERO_SUIT_PODS,
   OCEAN_HERO_TOWER_CENTER,
@@ -266,13 +276,17 @@ import {
   DINOSAUR_ISLAND_RADIUS,
   DINOSAUR_MARINA_BOAT_BERTH,
   DINOSAUR_MARINA_PIER_BOUNDS,
+  DINOSAUR_NORTH_ARRIVAL_SPAWN,
+  DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS,
   SSJ_DINOSAUR_SPECIES,
   SSJ_ISLAND_LANDMARKS,
   createInitialDinosaurIslandState,
+  dinosaurNorthWaterBridgeHeightAt,
   fireDinosaurIslandAk47,
   getActiveArenaWallColliders,
   isOnDinosaurIsland,
   isOnDinosaurMarinaPier,
+  isOnDinosaurNorthWaterBridge,
   spawnNextDinoWave,
   stepDinosaurIslandState,
   stepSafariCarState,
@@ -1908,9 +1922,10 @@ test('Sovereign of the Tides is moored near Kadalkarai Shore with a walkable boa
   assert.equal(isNavigableBoatWater('ocean', sailing.x, sailing.z), true);
 });
 
-test('Mobile Vehicle Catalogue includes all 22 vehicles (including Aero-Ti Hoverboard Glider, 49cc Petrol Dirt Bike, Orange Rescue Helicopter & SSJ Expedition Cruiser) and spawns EVERY vehicle at exact player location', () => {
-  assert.equal(VEHICLE_CATALOGUE.length, 22, 'Catalogue must include all 22 playable vehicles including Aero-Ti Hoverboard Glider, 49cc Petrol Dirt Bike, Orange Rescue Helicopter & SSJ Expedition Cruiser');
+test('Mobile Vehicle Catalogue includes all 23 vehicles (including AETHERIA V-01 Sky Hypercar, Aero-Ti Hoverboard Glider, 49cc Petrol Dirt Bike, Orange Rescue Helicopter & SSJ Expedition Cruiser) and spawns EVERY vehicle at exact player location', () => {
+  assert.equal(VEHICLE_CATALOGUE.length, 23, 'Catalogue must include all 23 playable vehicles including AETHERIA V-01 Sky Hypercar, Aero-Ti Hoverboard Glider, 49cc Petrol Dirt Bike, Orange Rescue Helicopter & SSJ Expedition Cruiser');
   for (const requiredId of [
+    'aetheria_v01',
     'safari_jeep',
     'hover_glider',
     'vtol_aircraft',
@@ -3239,7 +3254,7 @@ test('Immersive Underwater Ocean, Calm Morning/Night Exposure, Twin Helipad Pad 
   assert.ok(deepAtmo.fogDensity > shallowAtmo.fogDensity, 'Deeper ocean water must have denser fog');
 
   const marineActors = createMarineLifeActors();
-  assert.equal(marineActors.length, 79, 'Expected 79 living marine animals across reefs & trench');
+  assert.ok(marineActors.length >= 79, `Expected >= 79 living marine animals across 3 oceans, got ${marineActors.length}`);
   const firstFishX = marineActors[0].x;
   for (let i = 0; i < 20; i++) {
     stepMarineLifeActors(marineActors, 0.05, i * 0.05, 136, -4, 66, true);
@@ -3709,26 +3724,35 @@ test('Test 70: Resized Grand Dinosaur Island (~470m, bigger than original yet no
     `Expected elevated dry Dinosaur Island South Promenade (>1.2m above 0), got y=${spawnGroundY.toFixed(2)}m`
   );
 
-  // 2. Automated Horizontal Upper Roof Doors: CLOSE at night (18:30-05:30), OPEN at morning/day (05:30-18:30)!
-  assert.equal(computeJurassicRoofDoorTarget(22.0), 1, 'Upper roof doors must close at night (22:00)');
-  assert.equal(computeJurassicRoofDoorTarget(2.0), 1, 'Upper roof doors must stay closed before dawn (02:00)');
-  assert.equal(computeJurassicRoofDoorTarget(6.5), 0, 'Upper roof doors must open in the morning (06:30)');
-  assert.equal(computeJurassicRoofDoorTarget(12.0), 0, 'Upper roof doors must stay open at noon (12:00)');
+  // 2. Horizontal Upper Roof Doors: NEVER auto-close at night; ONLY close when toggled via Mobile Phone remote!
+  const { toggleJurassicRoofDoor } = await import('./dinosaurIsland');
+  assert.equal(computeJurassicRoofDoorTarget(22.0), 0, 'Upper roof doors must NOT auto-close at night (22:00)');
+  assert.equal(computeJurassicRoofDoorTarget(2.0), 0, 'Upper roof doors must stay open before dawn (02:00) unless manually closed');
+  assert.equal(computeJurassicRoofDoorTarget(22.0, true), 1, 'Upper roof doors close only when manualClosed=true');
+  assert.equal(computeJurassicRoofDoorTarget(12.0), 0, 'Upper roof doors stay open at noon (12:00)');
 
-  let state = createInitialDinosaurIslandState(9.0);
-  assert.equal(state.roofDoorCloseProgress, 0, 'Roof doors start wide open in morning');
+  let state = createInitialDinosaurIslandState(22.0);
+  assert.equal(state.roofDoorCloseProgress, 0, 'Roof doors start wide open even at night');
+  for (let i = 0; i < 40; i++) {
+    state = stepDinosaurIslandState(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z, true, 0.05, 22.0).state;
+  }
+  assert.equal(state.roofDoorCloseProgress, 0, 'Roof doors must never auto-close at night');
+
+  // Toggle closed via Mobile Phone option
+  state = toggleJurassicRoofDoor(state, true);
   for (let i = 0; i < 80; i++) {
     state = stepDinosaurIslandState(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z, true, 0.05, 22.0).state;
   }
-  assert.ok(state.roofDoorCloseProgress > 0.98, `Roof doors must glide shut at night, got ${state.roofDoorCloseProgress}`);
+  assert.ok(state.roofDoorCloseProgress > 0.98, `Roof doors must glide shut when toggled via mobile option, got ${state.roofDoorCloseProgress}`);
+
+  // Toggle back open via Mobile Phone option
+  state = toggleJurassicRoofDoor(state, false);
   for (let i = 0; i < 80; i++) {
-    state = stepDinosaurIslandState(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z, true, 0.05, 7.0).state;
+    state = stepDinosaurIslandState(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z, true, 0.05, 22.0).state;
   }
-  assert.ok(state.roofDoorCloseProgress < 0.02, `Roof doors must glide wide open at morning, got ${state.roofDoorCloseProgress}`);
+  assert.ok(state.roofDoorCloseProgress < 0.02, `Roof doors must glide wide open when toggled open, got ${state.roofDoorCloseProgress}`);
 
   state = snapJurassicRoofDoorsForTime(state, 23.0);
-  assert.equal(state.roofDoorCloseProgress, 1);
-  state = snapJurassicRoofDoorsForTime(state, 8.0);
   assert.equal(state.roofDoorCloseProgress, 0);
 
   // 3. Scenic Crystal Lake + continuous Flowing Forest River + 4 Dry Walkable Timber Bridges
@@ -4274,9 +4298,1095 @@ test('76. Universal Camera-Directed 3D Look-to-Fly: Superheroes & ALL flying cra
   assert.ok(jet.y < jetPeakY - 6, `Airliner must dive via Look-Down + W, drop=${(jetPeakY - jet.y).toFixed(2)}m`);
 });
 
+test('77. PC Pointer Lock Free Mouse-Look buffers 1000Hz mouse deltas, rejects OS warp spikes, and flushes cleanly once per frame', () => {
+  const buf = createInitialPointerLockMouseBuffer();
+  const cam = createInitialSmoothCameraState(0, 0.25, 1.0);
 
+  // 1. High-polling-rate (1000Hz) mouse movements between frames accumulate cleanly
+  accumulatePointerLockDelta(buf, 18, -12);
+  accumulatePointerLockDelta(buf, 22, -14);
+  accumulatePointerLockDelta(buf, 10, -9);
+  assert.equal(buf.accumDx, 50);
+  assert.equal(buf.accumDy, -35);
+  assert.equal(buf.eventCount, 3);
 
+  // 2. Single-event hardware/OS pointer-lock warp spike (>260px) is ignored
+  accumulatePointerLockDelta(buf, 420, -390);
+  assert.equal(buf.accumDx, 50, 'Synthetic OS cursor warp spike must be rejected');
+  assert.equal(buf.accumDy, -35, 'Synthetic OS cursor warp spike must be rejected');
 
+  // 3. Flushing once per frame rotates camera yaw/pitch and resets buffer to zero
+  const startYaw = cam.targetYaw;
+  const startPitch = cam.targetPitch;
+  const flushed = flushPointerLockDelta(buf, cam, 0.004);
+  assert.equal(flushed, true);
+  assert.equal(buf.accumDx, 0);
+  assert.equal(buf.accumDy, 0);
+  assert.equal(buf.eventCount, 0);
+  assert.ok(cam.targetYaw < startYaw, 'Moving mouse right should orbit camera yaw cleanly');
+  assert.ok(cam.targetPitch < startPitch, 'Moving mouse up (negative dy) should tilt camera skyward for Look-to-Fly');
 
+  // 4. Subsequent flush with no mouse movement is a no-op
+  assert.equal(flushPointerLockDelta(buf, cam, 0.004), false);
+});
+
+test('78. Dinosaur Island 4-Scenery Wildlife, Snow & Desert Biome Wildlife (Zero Snakes), Manual Roof Door Option, and Half Iron Man & Steve Harrington Statues at (277, -279)', async () => {
+  const { SSJ_DINOSAUR_SPECIES } = await import('./dinosaurIsland');
+
+  // 1. Strictly ZERO snakes across all biome wildlife species
+  for (const sp of ALL_BIOME_WILDLIFE_SPECIES) {
+    assert.ok(
+      !sp.id.toLowerCase().includes('snake') && !sp.name.toLowerCase().includes('snake'),
+      `Strictly zero snakes allowed in biome wildlife: found ${sp.id}`
+    );
+  }
+
+  // 2. Dinosaur Island features 4 distinct nature sceneries, colossal entrance Dinosaurs, and 70+ running animals (Hippos, Rhinos, Lions, Giraffes, Zebras, Elephants, Tigers, etc.)
+  const dinoSceneries = NATURE_SCENERY_ZONES.filter((z) => z.region === 'dinosaur_island');
+  const dinoSpecies = ALL_BIOME_WILDLIFE_SPECIES.filter((s) => s.region === 'dinosaur_island');
+  const dinoActors = createBiomeWildlifeActors('dinosaur_island');
+  assert.equal(dinoSceneries.length, 4, 'Dinosaur Island must have 4 nature sceneries');
+  assert.ok(dinoSpecies.length >= 24, `Dinosaur Island must host >=24 wildlife species, got ${dinoSpecies.length}`);
+  assert.ok(dinoActors.length >= 68, `Dinosaur Island must host >=68 animals, got ${dinoActors.length}`);
+  for (const arch of ['hippo', 'rhino', 'big_cat', 'giraffe', 'zebra', 'elephant'] as const) {
+    assert.ok(
+      dinoSpecies.some((s) => s.archetype === arch),
+      `Dinosaur Island must include ${arch} running right inside the sanctuary`
+    );
+  }
+  const trexSpec = SSJ_DINOSAUR_SPECIES.find((d) => d.id === 'trex')!;
+  const brachiSpec = SSJ_DINOSAUR_SPECIES.find((d) => d.id === 'brachiosaurus')!;
+  assert.ok(trexSpec.scale >= 3.0 && brachiSpec.scale >= 3.8, 'Dinosaurs must be huge and immediately visible');
+  assert.ok(trexSpec.localZ >= 140 && brachiSpec.localZ >= 140, 'Colossal greeting dinosaurs must roam right inside the South Grand Gate entrance');
+
+  // 3. Snow & Desert biomes each have rich non-snake wildlife across all major landmarks
+  const snowSpecies = ALL_BIOME_WILDLIFE_SPECIES.filter((s) => s.region === 'snow');
+  const desertSpecies = ALL_BIOME_WILDLIFE_SPECIES.filter((s) => s.region === 'desert');
+  const snowActors = createBiomeWildlifeActors('snow');
+  const desertActors = createBiomeWildlifeActors('desert');
+  assert.ok(snowSpecies.length >= 10 && snowActors.length >= 34, 'Snow biome must host Polar Bears, Woolly Mammoths, Woolly Rhinos, Penguins, Seals, Whales, Reindeer, Wolves & Arctic Foxes');
+  assert.ok(desertSpecies.length >= 8 && desertActors.length >= 32, 'Desert biome must host Camel Caravans, Oryx, Ostriches, Spiny-Tailed Lizards, Fennec Foxes, Gazelles & Meerkats');
+
+  for (const actors of [dinoActors, snowActors, desertActors]) {
+    stepBiomeWildlifeActors(actors, 0.05, 10.5);
+    for (const a of actors) {
+      assert.ok(Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z));
+    }
+  }
+  assert.equal(NATURE_SCENERY_ZONES.length, 6);
+
+  // 4. Half Iron Man & Steve Harrington Statues Plaza stands on dry flat ground at (277, -279)
+  assert.equal(HERO_STATUES_PLAZA_POS.x, 277);
+  assert.equal(HERO_STATUES_PLAZA_POS.z, -279);
+  const plazaGroundY = groundHeightAt(277, -279);
+  assert.ok(
+    Math.abs(plazaGroundY - AIRPORT_GROUND_Y) < 0.05,
+    `Expected dry flattened monument plaza at (277, -279) with y≈${AIRPORT_GROUND_Y}, got ${plazaGroundY}`
+  );
+  const plazaLoc = getLocationAt(277, -279);
+  assert.equal(plazaLoc.id, 'hero_statues_plaza');
+});
+
+test('79. 3-Ocean Spatial Blending, Grand Sky Adventure Bridge, Desert Wildlife Spread (Zero Snakes), Person Deep Diving, and Dirt Bike Wheelie Physics', async () => {
+  const { sampleOceanBasinWeights, getDominantOceanThemeAt, computeBlendedOceanParamsAt } = await import('./gerstnerOcean');
+  const {
+    ADVENTURE_BRIDGE_LENGTH,
+    ADVENTURE_BRIDGE_PEAK_Y,
+    ADVENTURE_BRIDGE_EAST_ATOLL,
+    ADVENTURE_BRIDGE_SUMMIT_SPAWN,
+    sampleAdventureBridgeDeckY,
+    getAdventureBridgeFloorHeight,
+    isOnAdventureBridgeEastAtoll,
+  } = await import('./adventureSkyBridge');
+  const { createInitialDirtBikeState, stepDirtBike } = await import('./dirtBike');
+
+  // 1. All 3 Distinct Oceans coexist spatially with smooth normalized convergence weights
+  assert.equal(getDominantOceanThemeAt(155, 190), 'bengal', 'Nearshore coast must be Bay of Bengal');
+  assert.equal(getDominantOceanThemeAt(300, 10), 'atlantic', 'Northern deep sea must be North Atlantic');
+  assert.equal(getDominantOceanThemeAt(420, 260), 'pacific', 'Far eastern/southern reef sea must be Pacific Reef');
+  for (const [ox, oz] of [
+    [155, 190],
+    [260, 110],
+    [300, 10],
+    [420, 260],
+  ] as const) {
+    const w = sampleOceanBasinWeights(ox, oz);
+    const sum = w.bengal + w.atlantic + w.pacific;
+    assert.ok(Math.abs(sum - 1.0) < 1e-4, `Ocean basin weights must sum to 1.0, got ${sum}`);
+  }
+  const atlParams = computeBlendedOceanParamsAt(300, 10, 'clear');
+  const pacParams = computeBlendedOceanParamsAt(420, 260, 'clear');
+  assert.ok(atlParams.amplitude > pacParams.amplitude, 'North Atlantic swells must be taller than calm Pacific Reef');
+
+  // 2. Grand Sky Adventure Suspension Bridge: 412m span, >=36m summit, floor-aware high deck vs boats underneath, dry East Atoll
+  assert.ok(ADVENTURE_BRIDGE_LENGTH >= 400, `Expected long adventure bridge >= 400m, got ${ADVENTURE_BRIDGE_LENGTH}m`);
+  assert.ok(ADVENTURE_BRIDGE_PEAK_Y >= 36, `Expected high sky bridge peak >= 36m, got ${ADVENTURE_BRIDGE_PEAK_Y}m`);
+  const midDeckY = sampleAdventureBridgeDeckY(ADVENTURE_BRIDGE_SUMMIT_SPAWN.x);
+  assert.ok(midDeckY >= 36, `Summit deck Y must be >= 36m, got ${midDeckY}`);
+  assert.ok(
+    getAdventureBridgeFloorHeight(ADVENTURE_BRIDGE_SUMMIT_SPAWN.x, ADVENTURE_BRIDGE_SUMMIT_SPAWN.z, 38) !== null,
+    'Walking on top of the high sky bridge must resolve the elevated deck height'
+  );
+  assert.equal(
+    getAdventureBridgeFloorHeight(ADVENTURE_BRIDGE_SUMMIT_SPAWN.x, ADVENTURE_BRIDGE_SUMMIT_SPAWN.z, 0.2),
+    null,
+    'Boats & swimmers in the ocean underneath must NOT snap up to the 36.5m sky deck'
+  );
+  assert.equal(isOnAdventureBridgeEastAtoll(ADVENTURE_BRIDGE_EAST_ATOLL.x, ADVENTURE_BRIDGE_EAST_ATOLL.z), true);
+  assert.equal(isOceanAt(ADVENTURE_BRIDGE_EAST_ATOLL.x, ADVENTURE_BRIDGE_EAST_ATOLL.z), false);
+  assert.equal(isWaterAt(ADVENTURE_BRIDGE_EAST_ATOLL.x, ADVENTURE_BRIDGE_EAST_ATOLL.z), false);
+  assert.ok(LOCATIONS.some((l) => l.id === 'sky_adventure_bridge'), 'Grand Sky Adventure Bridge must be in LOCATIONS');
+  assert.ok(ATLAS_PINS.some((p) => p.id === 'sky_adventure_bridge'), 'Grand Sky Adventure Bridge must be pinned on World Atlas');
+
+  // 3. Desert Wildlife spread widely across the entire Thar Golden Desert (zero snakes, never crowded)
+  const desertSpecies = ALL_BIOME_WILDLIFE_SPECIES.filter((s) => s.region === 'desert');
+  assert.equal(desertSpecies.length, 8);
+  let minDx = Infinity;
+  let maxDx = -Infinity;
+  let minDz = Infinity;
+  let maxDz = -Infinity;
+  for (const sp of desertSpecies) {
+    assert.ok(!sp.id.toLowerCase().includes('snake'), 'Zero snakes in desert wildlife');
+    assert.equal(isInsideDesertBiome(sp.anchorX, sp.anchorZ), true, `${sp.id} must reside inside Thar Desert`);
+    minDx = Math.min(minDx, sp.anchorX);
+    maxDx = Math.max(maxDx, sp.anchorX);
+    minDz = Math.min(minDz, sp.anchorZ);
+    maxDz = Math.max(maxDz, sp.anchorZ);
+  }
+  assert.ok(maxDx - minDx >= 115, `Desert wildlife must span >=115m east-west, got ${(maxDx - minDx).toFixed(1)}m`);
+  assert.ok(maxDz - minDz >= 115, `Desert wildlife must span >=115m north-south, got ${(maxDz - minDz).toFixed(1)}m`);
+
+  // 4. Person Underwater Diving triggers submerged optical atmosphere cleanly across deep dive depths
+  for (const diveY of [-4.0, -12.0, -16.5]) {
+    const atmo = computeUnderwaterAtmosphere(diveY, true, 0.0, WATER_LEVEL);
+    assert.equal(atmo.submerged, true, `Person diving at y=${diveY} must enter underwater atmosphere`);
+    assert.ok(atmo.depthM > 3.5, `Expected underwater depth > 3.5m at y=${diveY}, got ${atmo.depthM}`);
+  }
+
+  // 5. 49cc Petrol Dirt Bike pops a motocross wheelie cleanly and touches down smoothly
+  const bike = createInitialDirtBikeState();
+  assert.equal(bike.wheelieActive, false);
+  assert.equal(bike.wheelieAngle, 0);
+  for (let i = 0; i < 30; i++) {
+    stepDirtBike(
+      bike,
+      { forward: 1, turn: 0, ascend: false, descend: false, brake: false, boost: false, wheelie: true },
+      0.04,
+      'clear',
+      true,
+      i * 0.04
+    );
+  }
+  assert.equal(bike.wheelieActive, true, 'Holding wheelie on Dirt Bike must raise the front wheel');
+  assert.ok(bike.wheelieDeg >= 30, `Expected dramatic motocross wheelie >= 30 deg, got ${bike.wheelieDeg} deg`);
+  assert.equal(bike.kickstandDown, false, 'Popping a wheelie must fold the kickstand up');
+
+  // Releasing wheelie lowers the front tire cleanly back to 0 deg
+  for (let i = 0; i < 30; i++) {
+    stepDirtBike(
+      bike,
+      { forward: 0.5, turn: 0, ascend: false, descend: false, brake: false, boost: false, wheelie: false },
+      0.04,
+      'clear',
+      true,
+      1.2 + i * 0.04
+    );
+  }
+  assert.equal(bike.wheelieActive, false, 'Releasing wheelie must lower front wheel back down');
+  assert.equal(bike.wheelieDeg, 0);
+});
+
+test('80. Grand Sky Adventure Bridge hosts live 3-Car Express Train, live Express Bus, and manual Bus driving across all 412m', async () => {
+  const {
+    ADVENTURE_BRIDGE_TRAIN_LANE_Z,
+    ADVENTURE_BRIDGE_BUS_LANE_Z,
+    sampleBridgeExpressTrain,
+    sampleBridgeExpressBus,
+  } = await import('./adventureSkyBridge');
+  const { clampToBusDrivablePoint } = await import('./busHailing');
+
+  assert.ok(
+    Math.abs(ADVENTURE_BRIDGE_BUS_LANE_Z - ADVENTURE_BRIDGE_TRAIN_LANE_Z) >= 6.5,
+    'Train rail lane and Bus roadway lane must be cleanly separated across the Glass Skywalk'
+  );
+
+  let trainMinX = Infinity;
+  let trainMaxX = -Infinity;
+  let trainPeakY = 0;
+  let busMinX = Infinity;
+  let busMaxX = -Infinity;
+  let busPeakY = 0;
+
+  for (let t = 0; t < 48; t += 0.5) {
+    const tr = sampleBridgeExpressTrain(t, 0);
+    const bus = sampleBridgeExpressBus(t);
+    assert.equal(tr.z, ADVENTURE_BRIDGE_TRAIN_LANE_Z);
+    assert.equal(bus.z, ADVENTURE_BRIDGE_BUS_LANE_Z);
+    trainMinX = Math.min(trainMinX, tr.x);
+    trainMaxX = Math.max(trainMaxX, tr.x);
+    trainPeakY = Math.max(trainPeakY, tr.y);
+    busMinX = Math.min(busMinX, bus.x);
+    busMaxX = Math.max(busMaxX, bus.x);
+    busPeakY = Math.max(busPeakY, bus.y);
+  }
+
+  assert.ok(trainMinX < -45 && trainMaxX > 305, `Sky Bridge Express Train must cross full bridge, range=[${trainMinX.toFixed(1)}, ${trainMaxX.toFixed(1)}]`);
+  assert.ok(trainPeakY >= 36, `Sky Bridge Express Train must climb over 36.5m summit, peakY=${trainPeakY.toFixed(2)}`);
+  assert.ok(busMinX < -55 && busMaxX > 315, `Sky Bridge Express Bus must cross full bridge, range=[${busMinX.toFixed(1)}, ${busMaxX.toFixed(1)}]`);
+  assert.ok(busPeakY >= 36, `Sky Bridge Express Bus must climb over 36.5m summit, peakY=${busPeakY.toFixed(2)}`);
+
+  // Manual Dreamline Bus driving is permitted straight onto the middle of the bridge over the ocean
+  const midBridgeBusPt = clampToBusDrivablePoint(130, ADVENTURE_BRIDGE_BUS_LANE_Z);
+  assert.ok(Math.abs(midBridgeBusPt.x - 130) < 0.1, `Bus must be drivable onto the Sky Bridge at x=130, got x=${midBridgeBusPt.x}`);
+});
+
+test('81. Main Dreamline Train crosses Grand Sky Adventure Bridge (36.5m) and Call Train Anywhere stops for boarding at any track point', async () => {
+  const {
+    createInitialTrainState,
+    sampleRailway,
+    getRailwayGradeProfile,
+    getCombinedRailSectionT,
+    getSkyBridgeRailRange,
+    callTrainToTrackPosition,
+    stepTrainState,
+    canBoardTrain,
+  } = await import('./railway');
+
+  const skyRange = getSkyBridgeRailRange();
+  assert.ok(skyRange.endT > skyRange.startT, 'Sky Bridge rail range must span a valid arc along the railway loop');
+
+  const skyJumpT = getCombinedRailSectionT('sky_bridge');
+  const skySample = sampleRailway(skyJumpT);
+  const skyGrade = getRailwayGradeProfile(skyJumpT);
+  assert.equal(skyGrade.gradeType, 'sky_bridge', 'Sky Bridge jump point must report sky_bridge gradeType');
+  assert.ok(skySample.y >= 34.0, `Main Dreamline Train must climb over 34m on Grand Sky Bridge, got ${skySample.y.toFixed(2)}m`);
+
+  // Verify the railway loop preserves all 4 grade types: surface, elevated, sky_bridge, subway_tunnel
+  const seenGrades = new Set<string>();
+  let maxBridgeY = 0;
+  for (let i = 0; i < 400; i++) {
+    const t = i / 400;
+    const g = getRailwayGradeProfile(t);
+    seenGrades.add(g.gradeType);
+    if (g.gradeType === 'sky_bridge') {
+      maxBridgeY = Math.max(maxBridgeY, sampleRailway(t).y);
+    }
+  }
+  assert.ok(seenGrades.has('surface'), 'Railway must retain surface grade');
+  assert.ok(seenGrades.has('elevated'), 'Railway must retain elevated viaduct grade');
+  assert.ok(seenGrades.has('sky_bridge'), 'Railway must include Grand Sky Adventure Bridge grade');
+  assert.ok(seenGrades.has('subway_tunnel'), 'Railway must retain underground subway tunnel grade');
+  assert.ok(maxBridgeY >= 36.0, `Main Dreamline Train summit over Grand Sky Bridge must reach >= 36m, got ${maxBridgeY.toFixed(2)}m`);
+
+  // Call Train Anywhere on the track: place player near an arbitrary mid-track point (Sky Bridge summit)
+  let train = createInitialTrainState();
+  train = callTrainToTrackPosition(train, skySample.x, skySample.z, 'Grand Sky Adventure Bridge');
+  assert.ok(train.callTarget !== null && train.callTarget !== undefined, 'callTrainToTrackPosition must set active callTarget');
+  assert.ok(
+    Math.hypot(train.callTarget.worldX - skySample.x, train.callTarget.worldZ - skySample.z) < 2.0,
+    'Called track target must snap accurately to the player position on the Grand Sky Bridge'
+  );
+
+  // Step train until it reaches the player's trackside call point and opens doors
+  let arrived = false;
+  for (let step = 0; step < 3000; step++) {
+    train = stepTrainState(train, 0.1);
+    if (train.callTarget?.arrived && train.doorOpen > 0.7) {
+      arrived = true;
+      break;
+    }
+  }
+  assert.equal(arrived, true, 'Dreamline Train must travel to the called track point, stop, and open doors');
+  assert.ok(train.speedKmh < 1.0, `Train must come to a stop for boarding, got ${train.speedKmh.toFixed(1)} km/h`);
+  assert.equal(
+    canBoardTrain(train, skySample.x, skySample.z),
+    true,
+    'Player must be able to board the called train anywhere along the track once arrived'
+  );
+});
+
+test('82. Entirely Underground Highway connects 5 major biomes for ALL land vehicles while blocking ALL water vessels', async () => {
+  const {
+    UNDERGROUND_ROAD_PORTALS,
+    UNDERGROUND_ROAD_FLOOR_Y,
+    UNDERGROUND_ROAD_CEILING_Y,
+    isVehicleAllowedInUndergroundRoad,
+    isInsideUndergroundRoad,
+    clampToUndergroundRoad,
+    findPortalNearSurfacePosition,
+    findPortalNearUndergroundExit,
+  } = await import('./undergroundRoad');
+
+  assert.equal(UNDERGROUND_ROAD_PORTALS.length, 5, 'Underground Highway must provide 5 biome portals');
+  assert.ok(UNDERGROUND_ROAD_CEILING_Y > UNDERGROUND_ROAD_FLOOR_Y + 5.5, 'Underground Highway must have ample vehicle clearance');
+
+  // All land & hover vehicles + walking are allowed underground
+  for (const allowedId of [
+    'none',
+    'bicycle',
+    'skateboard',
+    'bus',
+    'camper',
+    'safari_car',
+    'safari_jeep',
+    'dirt_bike_49cc',
+    'hover_glider',
+    'batmobile',
+    'car_aero',
+    'car_grand',
+    'car_suv',
+    'car_apex',
+    'car_cobalt',
+  ]) {
+    assert.equal(
+      isVehicleAllowedInUndergroundRoad(allowedId),
+      true,
+      `Land vehicle '${allowedId}' must be allowed inside the Underground Highway`
+    );
+  }
+
+  // ALL water vehicles MUST be blocked from entering the Underground Highway
+  for (const blockedWaterId of [
+    'boat',
+    'submarine',
+    'jetski_sport',
+    'jetski_perf',
+    'sovereign_ship',
+    'kadalkarai_submarine',
+    'fishing_boat',
+    'harbor_boat',
+    'speedboat',
+  ]) {
+    assert.equal(
+      isVehicleAllowedInUndergroundRoad(blockedWaterId),
+      false,
+      `Water vehicle '${blockedWaterId}' MUST be blocked from the Underground Highway`
+    );
+  }
+
+  // Every portal entrance & underground exit must resolve cleanly and stay inside the tunnel corridor
+  for (const portal of UNDERGROUND_ROAD_PORTALS) {
+    assert.equal(
+      findPortalNearSurfacePosition(portal.surfaceX, portal.surfaceZ)?.id,
+      portal.id,
+      `Surface portal ${portal.id} must match its own coordinates`
+    );
+    assert.equal(
+      findPortalNearUndergroundExit(portal.undergroundX, portal.undergroundZ)?.id,
+      portal.id,
+      `Underground exit ${portal.id} must match its own coordinates`
+    );
+    assert.equal(
+      isInsideUndergroundRoad(portal.undergroundX, portal.undergroundZ),
+      true,
+      `Portal ${portal.id} underground coordinates must sit inside the tunnel network`
+    );
+  }
+
+  // Clamping an out-of-corridor position pulls the vehicle safely back inside the tunnel walls
+  const clamped = clampToUndergroundRoad(45, 95);
+  assert.equal(isInsideUndergroundRoad(clamped.x, clamped.z), true, 'Clamped coordinate must lie strictly inside the Underground Highway');
+});
+
+test('83. Customizable Vehicle Hotkeys (K, B, A-Z) enforce 1-to-1 rebinding, protect WASD, and provide multi-aircraft Sky Taxi options', async () => {
+  const {
+    normalizeHotkeyCode,
+    formatHotkeyLetter,
+    setVehicleHotkey,
+    clearVehicleHotkey,
+    getHotkeyForVehicle,
+    PRESET_VEHICLE_HOTKEYS,
+    SKY_TAXI_AIRCRAFT_OPTIONS,
+  } = await import('./vehicleHotkeys');
+
+  // Accepts K, B, or any non-WASD letter and rejects W/A/S/D movement keys
+  assert.equal(normalizeHotkeyCode('k'), 'KeyK');
+  assert.equal(normalizeHotkeyCode('KeyB'), 'KeyB');
+  assert.equal(formatHotkeyLetter('KeyK'), 'K');
+  assert.equal(normalizeHotkeyCode('w'), null);
+  assert.equal(normalizeHotkeyCode('KeyA'), null);
+  assert.equal(normalizeHotkeyCode('s'), null);
+  assert.equal(normalizeHotkeyCode('KeyD'), null);
+
+  // 1-to-1 rebinding: assigning Batmobile to KeyK, then moving it to KeyB clears KeyK
+  let map = setVehicleHotkey({}, 'KeyK', 'batmobile');
+  assert.equal(map.KeyK, 'batmobile');
+  assert.equal(getHotkeyForVehicle(map, 'batmobile'), 'KeyK');
+
+  map = setVehicleHotkey(map, 'KeyB', 'batmobile');
+  assert.equal(map.KeyK, undefined, 'Rebinding a vehicle to a new key must clear its old binding');
+  assert.equal(map.KeyB, 'batmobile');
+  assert.equal(getHotkeyForVehicle(map, 'batmobile'), 'KeyB');
+
+  map = clearVehicleHotkey(map, 'KeyB');
+  assert.equal(map.KeyB, undefined);
+
+  assert.ok(Object.keys(PRESET_VEHICLE_HOTKEYS).length >= 5, 'Preset hotkeys must include quick-start bindings');
+  assert.ok(SKY_TAXI_AIRCRAFT_OPTIONS.length >= 4, 'Sky Taxi must allow selecting among multiple aircraft/flying vehicles');
+});
+
+test('AETHERIA V-01 Sky Hypercar supports ground hyperdrive, dihedral doors, VTOL flight transformation, Look-to-Fly climb, 4 ceramic finishes & underground highway ground lock', async () => {
+  const {
+    AETHERIA_FINISHES,
+    AETHERIA_FINISH_ORDER,
+    createInitialAetheriaV01State,
+    stepAetheriaV01,
+    toggleAetheriaDoorsState,
+    toggleAetheriaFlightModeState,
+  } = await import('./aetheriaV01');
+  const { isVehicleAllowedInUndergroundRoad } = await import('./undergroundRoad');
+  const { SKY_TAXI_AIRCRAFT_OPTIONS, PRESET_VEHICLE_HOTKEYS } = await import('./vehicleHotkeys');
+
+  // 1. Registered in catalogue, Sky Taxi aircraft options, preset hotkeys, and Underground Highway
+  assert.ok(VEHICLE_CATALOGUE.some((v) => v.id === 'aetheria_v01'), 'AETHERIA V-01 must be in VEHICLE_CATALOGUE');
+  assert.ok(
+    SKY_TAXI_AIRCRAFT_OPTIONS.some((o) => o.id === 'aetheria_v01'),
+    'AETHERIA V-01 must be selectable in Sky Taxi aircraft picker'
+  );
+  assert.equal(PRESET_VEHICLE_HOTKEYS.KeyY, 'aetheria_v01');
+  assert.equal(isVehicleAllowedInUndergroundRoad('aetheria_v01'), true);
+  assert.deepEqual([...AETHERIA_FINISH_ORDER], ['aether', 'obsidian', 'sapphire', 'crimson']);
+  for (const finishId of AETHERIA_FINISH_ORDER) {
+    assert.ok(AETHERIA_FINISHES[finishId].colorHex > 0);
+  }
+
+  // 2. Stationary dihedral door toggle opens & animates smoothly
+  const state = createInitialAetheriaV01State();
+  assert.equal(state.mode, 'ground');
+  assert.equal(state.doorsOpen, false);
+  const openDoorRes = toggleAetheriaDoorsState(state);
+  assert.equal(openDoorRes.changed, true);
+  assert.equal(state.doorsOpen, true);
+  for (let i = 0; i < 30; i++) {
+    stepAetheriaV01(state, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 0.05, true);
+  }
+  assert.ok(state.doorProgress > 0.85, `Expected doors to animate open, got ${state.doorProgress}`);
+
+  // 3. Ground hyperdrive acceleration closes doors & gains speed cleanly
+  const startX = state.x;
+  const startZ = state.z;
+  for (let i = 0; i < 40; i++) {
+    stepAetheriaV01(state, { forward: 1, turn: 0, ascend: false, descend: false, boost: true, brake: false }, 0.05, true);
+  }
+  assert.ok(state.speedKmh > 80, `Expected ground hyperdrive speed > 80 km/h, got ${state.speedKmh}`);
+  assert.ok(Math.hypot(state.x - startX, state.z - startZ) > 20, 'AETHERIA V-01 must travel forward on ground');
+  assert.equal(state.doorsOpen, false, 'Driving must auto-seal dihedral doors');
+
+  // 4. Underground road blocks VTOL takeoff cleanly
+  const blocked = toggleAetheriaFlightModeState(state, true);
+  assert.equal(blocked.changed, false);
+  assert.equal(state.mode, 'ground');
+
+  // 5. Open-sky VTOL flight transformation morphs 0 -> 1, climbs, cruises, and returns to ground
+  const toFlight = toggleAetheriaFlightModeState(state, false);
+  assert.equal(toFlight.changed, true);
+  assert.equal(state.mode, 'transforming_to_flight');
+  for (let i = 0; i < 45; i++) {
+    stepAetheriaV01(state, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 0.05, true);
+  }
+  assert.equal(state.mode, 'flight');
+  assert.equal(state.flightMorph, 1);
+  assert.ok(state.altitudeM >= 4.0, `Expected takeoff hover altitude >= 4m, got ${state.altitudeM}`);
+
+  const hoverAlt = state.altitudeM;
+  for (let i = 0; i < 40; i++) {
+    stepAetheriaV01(
+      state,
+      { forward: 1, turn: 0.2, ascend: true, descend: false, boost: true, brake: false, lookPitchRad: -0.35 },
+      0.05,
+      true
+    );
+  }
+  assert.ok(state.altitudeM > hoverAlt + 12, `Expected flight climb > +12m, got ${(state.altitudeM - hoverAlt).toFixed(1)}m`);
+  assert.ok(state.speedKmh > 120, `Expected flight cruise speed > 120 km/h, got ${state.speedKmh}`);
+
+  const toGround = toggleAetheriaFlightModeState(state, false);
+  assert.equal(toGround.changed, true);
+  assert.equal(state.mode, 'transforming_to_ground');
+  for (let i = 0; i < 120; i++) {
+    stepAetheriaV01(state, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 0.05, true);
+  }
+  assert.equal(state.mode, 'ground');
+  assert.equal(state.flightMorph, 0);
+});
+
+test('Three distinct climate-specific oceans (Coral Reef, Deep-Sea Trench, Arctic Ice Sea) have unique bathymetry, lighting, landmarks, wildlife & dynamic rain climate', async () => {
+  const { OCEAN_BIOMES, getOceanBiomeAt } = await import('./gerstnerOcean');
+  const {
+    ARCTIC_ICE_ARCH_POS,
+    ARCTIC_ICEBERG_SPECS,
+    BATHYSPHERE_WRECK_POS,
+    HYDROTHERMAL_VENT_SPECS,
+    POLAR_WRECK_POS,
+    SUNKEN_GALLEON_POS,
+    computeUnderwaterAtmosphere,
+    createMarineLifeActors,
+  } = await import('./underwaterOcean');
+  const {
+    computeOceanSurfaceClimateOverlay,
+    createInitialDynamicClimateState,
+    notifyManualWeatherPick,
+    setDynamicClimateEnabled,
+    stepDynamicClimate,
+  } = await import('./dynamicClimate');
+
+  // 1. All 3 ocean environments resolve cleanly by world coordinates & have distinct bathymetry
+  const coralPos = OCEAN_BIOMES.coral_reef;
+  const trenchPos = OCEAN_BIOMES.deep_trench;
+  const arcticPos = OCEAN_BIOMES.arctic_ice_sea;
+  assert.equal(getOceanBiomeAt(coralPos.exploreX, coralPos.exploreZ).id, 'coral_reef');
+  assert.equal(getOceanBiomeAt(trenchPos.exploreX, trenchPos.exploreZ).id, 'deep_trench');
+  assert.equal(getOceanBiomeAt(arcticPos.exploreX, arcticPos.exploreZ).id, 'arctic_ice_sea');
+
+  const coralDepth = groundHeightAt(coralPos.exploreX, coralPos.exploreZ);
+  const trenchDepth = groundHeightAt(trenchPos.exploreX, trenchPos.exploreZ);
+  const arcticDepth = groundHeightAt(arcticPos.exploreX, arcticPos.exploreZ);
+  assert.ok(trenchDepth < coralDepth - 4, `Deep-Sea Trench (${trenchDepth}m) must be significantly deeper than Coral Reef (${coralDepth}m)`);
+  assert.ok(arcticDepth < -6, `Arctic Ice Sea (${arcticDepth}m) must be deep swimmable water`);
+
+  // 2. Distinct underwater lighting, fog, caustics & HUD vignette tint per ocean
+  const coralAtmo = computeUnderwaterAtmosphere(-6, true, 0, WATER_LEVEL, coralPos.exploreX, coralPos.exploreZ);
+  const trenchAtmo = computeUnderwaterAtmosphere(-12, true, 0, WATER_LEVEL, trenchPos.exploreX, trenchPos.exploreZ);
+  const arcticAtmo = computeUnderwaterAtmosphere(-6, true, 0, WATER_LEVEL, arcticPos.exploreX, arcticPos.exploreZ);
+  assert.equal(coralAtmo.biomeId, 'coral_reef');
+  assert.equal(trenchAtmo.biomeId, 'deep_trench');
+  assert.equal(arcticAtmo.biomeId, 'arctic_ice_sea');
+  assert.notEqual(coralAtmo.fogHex, trenchAtmo.fogHex);
+  assert.notEqual(coralAtmo.fogHex, arcticAtmo.fogHex);
+  assert.notEqual(trenchAtmo.fogHex, arcticAtmo.fogHex);
+  assert.notEqual(coralAtmo.vignetteTintRgb, trenchAtmo.vignetteTintRgb);
+  assert.notEqual(coralAtmo.vignetteTintRgb, arcticAtmo.vignetteTintRgb);
+  assert.ok(coralAtmo.causticsStrength > trenchAtmo.causticsStrength, 'Coral Reef must be brighter with stronger caustics than Deep-Sea Trench');
+
+  // 3. Distinct surface atmospheric overlays per ocean
+  const surfCoral = computeOceanSurfaceClimateOverlay(true, 'coral_reef', 0);
+  const surfTrench = computeOceanSurfaceClimateOverlay(true, 'deep_trench', 0);
+  const surfArctic = computeOceanSurfaceClimateOverlay(true, 'arctic_ice_sea', 0);
+  assert.notEqual(surfCoral.fogTintHex, surfTrench.fogTintHex);
+  assert.notEqual(surfCoral.fogTintHex, surfArctic.fogTintHex);
+  assert.ok(surfCoral.sunIntensityMul > surfTrench.sunIntensityMul);
+
+  // 4. Distinct landmarks & biome-specific wildlife species across all 3 oceans
+  assert.ok(SUNKEN_GALLEON_POS.x > 100);
+  assert.ok(HYDROTHERMAL_VENT_SPECS.length >= 6);
+  assert.ok(BATHYSPHERE_WRECK_POS.x > 200);
+  assert.ok(ARCTIC_ICEBERG_SPECS.length >= 6);
+  assert.ok(ARCTIC_ICE_ARCH_POS.z < 80);
+  assert.ok(POLAR_WRECK_POS.z < 80);
+
+  const actors = createMarineLifeActors();
+  const coralSpecies = new Set(actors.filter((a) => a.biomeId === 'coral_reef').map((a) => a.kind));
+  const trenchSpecies = new Set(actors.filter((a) => a.biomeId === 'deep_trench').map((a) => a.kind));
+  const arcticSpecies = new Set(actors.filter((a) => a.biomeId === 'arctic_ice_sea').map((a) => a.kind));
+  for (const sp of ['tropical_fish', 'manta_ray', 'sea_turtle', 'reef_shark'] as const) {
+    assert.ok(coralSpecies.has(sp), `Coral Reef must contain ${sp}`);
+  }
+  for (const sp of ['anglerfish', 'giant_squid', 'jellyfish', 'whale'] as const) {
+    assert.ok(trenchSpecies.has(sp), `Deep-Sea Trench must contain ${sp}`);
+  }
+  for (const sp of ['orca', 'narwhal', 'beluga', 'arctic_penguin'] as const) {
+    assert.ok(arcticSpecies.has(sp), `Arctic Ice Sea must contain ${sp}`);
+  }
+
+  // 5. Dynamic Natural Rain Climate only occasionally triggers brief rain and keeps skies mostly dry, respecting manual holds & disable toggle
+  const clim = createInitialDynamicClimateState(42);
+  let weather: import('./types').WeatherType = 'clear';
+  let sawRain = false;
+  let sawClearAfterRain = false;
+  let drySeconds = 0;
+  let wetSeconds = 0;
+  for (let i = 0; i < 3600; i++) {
+    const res = stepDynamicClimate(clim, 1.0, weather, false, null);
+    if (res.changed) {
+      weather = res.nextWeather;
+      if (weather === 'rain' || weather === 'heavy_rain' || weather === 'thunderstorm') {
+        sawRain = true;
+      } else if (sawRain && (weather === 'clear' || weather === 'breeze' || weather === 'cloudy')) {
+        sawClearAfterRain = true;
+      }
+    }
+    if (weather === 'rain' || weather === 'heavy_rain' || weather === 'thunderstorm') {
+      wetSeconds += 1;
+    } else {
+      drySeconds += 1;
+    }
+  }
+  assert.equal(sawRain, true, 'Dynamic climate must occasionally bring natural rain');
+  assert.equal(sawClearAfterRain, true, 'Dynamic climate must clear back to calm skies after rain passes');
+  assert.ok(
+    drySeconds > wetSeconds * 4,
+    `Rain must occur only sometimes (dry=${drySeconds}s should vastly exceed wet=${wetSeconds}s)`
+  );
+
+  // Manual hold pauses automatic changes & disabling prevents all automatic transitions
+  notifyManualWeatherPick(clim, 120);
+  clim.nextTransitionInSec = 1;
+  const heldRes = stepDynamicClimate(clim, 1.5, 'clear', false, null);
+  assert.equal(heldRes.changed, false, 'Manual weather pick must hold automatic transitions');
+
+  setDynamicClimateEnabled(clim, false);
+  clim.nextTransitionInSec = 0;
+  const disabledRes = stepDynamicClimate(clim, 1.5, 'clear', false, null);
+  assert.equal(disabledRes.changed, false, 'Disabled auto climate must never change weather');
+});
+
+test('AETHERIA V-01 flying car holds colour steadily and drastically changes Red-Blue-Black once every 10 minutes & Stop Rescue Snowman cancels/disables ocean pickup', async () => {
+  const {
+    AETHERIA_COLOR_CHANGE_INTERVAL_SEC,
+    createInitialAetheriaV01State,
+    getAetheriaNextColorShiftSec,
+    sampleAetheriaDynamicPaint,
+    selectAetheriaFinishState,
+    stepAetheriaV01,
+    toggleAetheriaColorCycleState,
+  } = await import('./aetheriaV01');
+  const {
+    setOceanSnowmanRescueEnabled,
+    stopOceanSnowmanRescue,
+  } = await import('./oceanWorldSystems');
+
+  // 1. AETHERIA V-01 holds colour steadily for 10 minutes (600s), then drastically shifts Red -> Blue -> Black -> Red
+  assert.equal(AETHERIA_COLOR_CHANGE_INTERVAL_SEC, 600);
+  const car = createInitialAetheriaV01State();
+  assert.equal(car.colorCycleActive, true);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'crimson');
+  const initialRedHex = sampleAetheriaDynamicPaint(car).colorHex;
+
+  // After 5 minutes (300s), colour stays solid Crimson Red (no premature drift)
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 300, false);
+  assert.equal(sampleAetheriaDynamicPaint(car).colorHex, initialRedHex, 'Colour must stay solid during the 10-minute hold');
+  assert.ok(getAetheriaNextColorShiftSec(car) <= 300 && getAetheriaNextColorShiftSec(car) >= 298);
+
+  // At 10 minutes (another 300s), colour drastically shifts to Sapphire Blue
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 300, false);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'sapphire', 'At 10 minutes, colour must drastically shift to Sapphire Blue');
+  assert.notEqual(sampleAetheriaDynamicPaint(car).colorHex, initialRedHex);
+
+  // At 20 minutes, colour drastically shifts to Obsidian Black
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 600, false);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'obsidian', 'At 20 minutes, colour must drastically shift to Obsidian Black');
+
+  // At 30 minutes, cycle repeats cleanly back to Crimson Red
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 600, false);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'crimson', 'At 30 minutes, cycle must repeat back to Crimson Red');
+
+  // 2. Picking a different colour starts the 10-minute repeating cycle immediately from that colour
+  selectAetheriaFinishState(car, 'sapphire');
+  assert.equal(car.colorCycleActive, true);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'sapphire');
+  const blueHex = sampleAetheriaDynamicPaint(car).colorHex;
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 600, true);
+  assert.notEqual(sampleAetheriaDynamicPaint(car).colorHex, blueHex, 'Color must drastically shift after 10 minutes from selected Blue');
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'obsidian');
+
+  // Picking Aether Silver includes Aether in the full 4-color 10-minute repeating cycle
+  selectAetheriaFinishState(car, 'aether');
+  assert.equal(car.colorCycleActive, true);
+  assert.equal(sampleAetheriaDynamicPaint(car).activeFinishId, 'aether');
+  assert.equal(car.colorCycleSequence.length, 4);
+
+  // Static lock toggle pauses shifting cleanly and re-enables on second toggle
+  const locked = toggleAetheriaColorCycleState(car);
+  assert.equal(locked.active, false);
+  const lockedHex = sampleAetheriaDynamicPaint(car).colorHex;
+  stepAetheriaV01(car, { forward: 0, turn: 0, ascend: false, descend: false, boost: false, brake: false }, 600, true);
+  assert.equal(sampleAetheriaDynamicPaint(car).colorHex, lockedHex);
+
+  // 3. Stop Rescue Snowman immediately cancels an active rescue and prevents auto pickup while swimming freely
+  let rescue = createInitialSnowmanRescueState(5);
+  assert.equal(rescue.enabled, true);
+  for (let i = 0; i < 60; i++) {
+    rescue = stepOceanSnowmanRescue(rescue, { dt: 0.1, inOceanWater: true, playerX: 165, playerZ: 120 }).state;
+  }
+  assert.notEqual(rescue.phase, 'idle', 'Snowman Rescue should activate after threshold when enabled');
+
+  rescue = stopOceanSnowmanRescue(rescue, true);
+  assert.equal(rescue.phase, 'idle', 'Stop Rescue Snowman must immediately cancel active rescue');
+  assert.equal(rescue.enabled, false, 'Stop Rescue Snowman must disable auto rescue');
+  assert.equal(rescue.oceanSwimSeconds, 0);
+
+  // Swimming for 45+ seconds while stopped must NEVER trigger rescue again
+  for (let i = 0; i < 450; i++) {
+    const out = stepOceanSnowmanRescue(rescue, { dt: 0.1, inOceanWater: true, playerX: 165, playerZ: 120 });
+    rescue = out.state;
+    assert.equal(out.justTriggeredRescue, false);
+    assert.equal(out.overridePlayerPos, null);
+  }
+  assert.equal(rescue.phase, 'idle');
+
+  // Turning rescue back ON cleanly restores auto-rescue behavior
+  rescue = setOceanSnowmanRescueEnabled(rescue, true);
+  assert.equal(rescue.enabled, true);
+  for (let i = 0; i < 60; i++) {
+    rescue = stepOceanSnowmanRescue(rescue, { dt: 0.1, inOceanWater: true, playerX: 165, playerZ: 120 }).state;
+  }
+  assert.notEqual(rescue.phase, 'idle', 'Re-enabling Snowman Rescue must restore ocean rescue');
+});
+
+test('Tri-Modal Underground Path supports Land, Rail, and Air vehicles with 3D entry/exit portals and full subterranean network traversability', async () => {
+  const {
+    UNDERGROUND_ROAD_CEILING_Y,
+    UNDERGROUND_ROAD_FLOOR_Y,
+    UNDERGROUND_ROAD_HALF_WIDTH,
+    UNDERGROUND_ROAD_PORTALS,
+    clampAirVehicleToUndergroundPath,
+    createUndergroundRailState,
+    findPortalNearSurface3D,
+    findPortalNearUndergroundExit,
+    getUndergroundVehicleDomain,
+    isVehicleAllowedInUndergroundRoad,
+    stepUndergroundRail,
+  } = await import('./undergroundRoad');
+
+  // 1. Massive subterranean cavern dimensions (28m wide × 24m tall, entirely underground)
+  assert.ok(UNDERGROUND_ROAD_CEILING_Y < 0, 'Underground Path ceiling must remain completely underground');
+  assert.ok(
+    UNDERGROUND_ROAD_CEILING_Y - UNDERGROUND_ROAD_FLOOR_Y >= 22,
+    `Expected >= 22m vertical clearance for Airliner/Heli/VTOL/Train, got ${UNDERGROUND_ROAD_CEILING_Y - UNDERGROUND_ROAD_FLOOR_Y}m`
+  );
+  assert.ok(UNDERGROUND_ROAD_HALF_WIDTH >= 12, 'Cavern half-width must be >= 12m (24m+ total width)');
+
+  // 2. All Land, Rail, and Air vehicles are allowed & properly categorized; water vessels stay blocked
+  for (const landId of ['safari_jeep', 'batmobile', 'bus', 'dirt_bike_49cc', 'camper', 'none']) {
+    assert.equal(isVehicleAllowedInUndergroundRoad(landId), true);
+    assert.equal(getUndergroundVehicleDomain(landId), 'land');
+  }
+  for (const railId of ['train', 'dreamline_express']) {
+    assert.equal(isVehicleAllowedInUndergroundRoad(railId), true);
+    assert.equal(getUndergroundVehicleDomain(railId), 'rail');
+  }
+  for (const airId of ['airliner', 'sky_explorer', 'orange_heli', 'vtol_aircraft', 'aetheria_v01', 'hover_glider']) {
+    assert.equal(isVehicleAllowedInUndergroundRoad(airId), true);
+    assert.equal(getUndergroundVehicleDomain(airId), 'air');
+  }
+  for (const waterId of ['boat', 'submarine', 'jetski_sport', 'sovereign_ship']) {
+    assert.equal(isVehicleAllowedInUndergroundRoad(waterId), false);
+    assert.equal(getUndergroundVehicleDomain(waterId), 'blocked');
+  }
+
+  // 3. 3D surface portal detection welcomes ground, rail, AND low-flying aircraft while ignoring high-altitude overflights
+  const central = UNDERGROUND_ROAD_PORTALS[0];
+  assert.equal(
+    findPortalNearSurface3D(central.surfaceX, 1.5, central.surfaceZ, 9.5, 18.0)?.id,
+    central.id
+  );
+  assert.equal(
+    findPortalNearSurface3D(central.surfaceX, 12.0, central.surfaceZ, 9.5, 18.0)?.id,
+    central.id
+  );
+  assert.equal(
+    findPortalNearSurface3D(central.surfaceX, 45.0, central.surfaceZ, 9.5, 18.0),
+    null,
+    'High-altitude aircraft flying far above a portal must not accidentally drop underground'
+  );
+
+  // 4. Aircraft clamping keeps air vehicles safely inside horizontal walls & vertical [floor, ceiling]
+  const clampedAir = clampAirVehicleToUndergroundPath(central.undergroundX + 90, 5.0, central.undergroundZ, 2.8, 1.2, 2.8);
+  assert.equal(clampedAir.clampedHoriz, true);
+  assert.equal(clampedAir.clampedVert, true);
+  assert.ok(clampedAir.y <= UNDERGROUND_ROAD_CEILING_Y - 2.8 + 1e-4);
+  assert.ok(clampedAir.y >= UNDERGROUND_ROAD_FLOOR_Y + 1.2 - 1e-4);
+
+  // 5. Full subterranean rail traversability: Drive Dreamline Express Train from Coast Portal straight across spine to Thar Desert Portal!
+  let rail = createUndergroundRailState('sky_bridge_coast');
+  const startRailX = rail.x;
+  // Drive straight west along spine (-X) until automatic 90-degree corner turn at (-152, 36) toward Thar Desert (+Z)
+  for (let i = 0; i < 360; i++) {
+    rail = stepUndergroundRail(rail, 1.0, 0, false, 0.05);
+  }
+  assert.ok(rail.x < startRailX - 200, `Train must traverse west along underground spine (started x=${startRailX}, ended x=${rail.x})`);
+  assert.ok(rail.z > 90, `Train must seamlessly round corner onto Thar Desert spur (z=${rail.z})`);
+  const reachedThar = findPortalNearUndergroundExit(rail.x, rail.z, 12.0);
+  assert.equal(reachedThar?.id, 'thar_desert', 'Underground train must reach Thar Desert exit portal cleanly');
+});
+
+test('Expanded Dinosaur Island Sanctuary hosts all 75 species (26 dinos + 36 wildlife + 13 ocean, zero snakes) with feeding, petting, spawning & inspection', async () => {
+  const {
+    DINO_SANCTUARY_SPECIES,
+    createInitialDinoSanctuaryState,
+    dropSanctuaryFood,
+    extractDinoSanctuaryHud,
+    getSanctuarySpeciesCounts,
+    inspectNearestSanctuaryCreature,
+    petSanctuaryCreature,
+    resetDinoSanctuary,
+    spawnSanctuaryCreature,
+    stepDinoSanctuaryState,
+  } = await import('./dinoSanctuaryCatalog');
+  const { DINOSAUR_ISLAND_CENTER } = await import('./dinosaurIsland');
+
+  // 1. Exact 75 unique species: 26 dinosaurs + 36 wildlife + 13 ocean/water dinos, ZERO snakes
+  const counts = getSanctuarySpeciesCounts();
+  assert.equal(counts.total, 75);
+  assert.equal(counts.dino, 26);
+  assert.equal(counts.wildlife, 36);
+  assert.equal(counts.ocean, 13);
+  const uniqueIds = new Set(DINO_SANCTUARY_SPECIES.map((s) => s.id));
+  assert.equal(uniqueIds.size, 75);
+  for (const s of DINO_SANCTUARY_SPECIES) {
+    assert.ok(
+      !/snake|cobra|python|viper|anaconda/i.test(`${s.id} ${s.speciesName}`),
+      `Sanctuary must never include snakes (found ${s.speciesName})`
+    );
+  }
+
+  // 2. Initial state spawns all 75 species cleanly around Dinosaur Island
+  let state = createInitialDinoSanctuaryState();
+  assert.equal(state.creatures.length, 75);
+  const initialHud = extractDinoSanctuaryHud(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z + 180);
+  assert.equal(initialHud.population, 75);
+  assert.equal(initialHud.speciesCount, 75);
+  assert.equal(initialHud.dinoCount, 26);
+  assert.equal(initialHud.wildlifeCount, 36);
+  assert.equal(initialHud.oceanCount, 13);
+
+  // 3. Dropping leaves near a herbivore attracts it and gets eaten; dropping meat near a carnivore gets eaten
+  const herbivore = state.creatures.find((c) => c.domain === 'land' && c.diet === 'herbivore')!;
+  const carnivore = state.creatures.find((c) => c.domain === 'land' && c.diet === 'carnivore')!;
+  state = dropSanctuaryFood(state, 'leaves', herbivore.x + 4, herbivore.z + 4);
+  state = dropSanctuaryFood(state, 'meat', carnivore.x + 4, carnivore.z + 4);
+  assert.equal(state.foods.length, 2);
+  for (let i = 0; i < 80; i++) {
+    state = stepDinoSanctuaryState(state, 0.1, i * 0.1);
+  }
+  assert.ok(state.totalFed >= 2, `Expected dropped leaves & meat to be eaten (totalFed=${state.totalFed})`);
+
+  // 4. Spawning any species, inspecting nearest, petting, and resetting back to 75 species all work
+  state = spawnSanctuaryCreature(state, 'indominus', DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
+  assert.equal(state.creatures.length, 76);
+  assert.ok(state.selectedCreatureId !== null);
+
+  state = petSanctuaryCreature(state, DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
+  assert.equal(state.totalPetted, 1);
+  const pettedHud = extractDinoSanctuaryHud(state, DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
+  assert.equal(pettedHud.selectedCreature?.mood, 'Loved & Happy');
+
+  state = inspectNearestSanctuaryCreature(state, DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
+  assert.ok(state.selectedCreatureId !== null);
+
+  state = resetDinoSanctuary();
+  assert.equal(state.creatures.length, 75);
+});
+
+test('Dinosaur Island arrival visibility & Real-Time Procedural Animal Waves dynamically populate all 8 clearings with predators and herbivores', async () => {
+  const {
+    DINOSAUR_ISLAND_CLEARINGS,
+    DINO_SANCTUARY_MAX_CREATURES,
+    DINO_SANCTUARY_SPECIES,
+    countLandFaunaNear,
+    createInitialDinoSanctuaryState,
+    extractDinoSanctuaryHud,
+    findSanctuaryCreatureBySpecies,
+    getClearingDensityReport,
+    setProceduralWavesEnabled,
+    stepDinoSanctuaryState,
+    triggerProceduralAnimalWave,
+  } = await import('./dinoSanctuaryCatalog');
+  const { DINOSAUR_EXPLORER_SPAWN, DINOSAUR_ISLAND_CENTER } = await import('./dinosaurIsland');
+
+  // 1. Arrival visibility: explorers spawning at DINOSAUR_EXPLORER_SPAWN immediately see showcase dinosaurs & wildlife nearby!
+  let state = createInitialDinoSanctuaryState();
+  const nearArrivalCount = countLandFaunaNear(
+    state.creatures,
+    DINOSAUR_EXPLORER_SPAWN.x,
+    DINOSAUR_EXPLORER_SPAWN.z,
+    40
+  );
+  assert.ok(
+    nearArrivalCount >= 8,
+    `Expected at least 8 showcase dinosaurs & wildlife within 40m of arrival spawn, got ${nearArrivalCount}`
+  );
+
+  // 2. All 13 ocean & water dinosaurs swim visibly at positive surface lift (never buried below opaque water!)
+  const oceanCreatures = state.creatures.filter((c) => c.domain === 'ocean');
+  assert.equal(oceanCreatures.length, 13);
+  for (const oc of oceanCreatures) {
+    assert.ok(
+      oc.y > 0 && oc.swimDepth > 0,
+      `Ocean species ${oc.speciesId} must ride visibly above water surface (y=${oc.y}, swimDepth=${oc.swimDepth})`
+    );
+  }
+
+  // 3. Every single one of the 75 species can be located by speciesId and all 8 clearings start populated
+  for (const spec of DINO_SANCTUARY_SPECIES) {
+    assert.ok(
+      findSanctuaryCreatureBySpecies(state, spec.id) !== null,
+      `Missing living species ${spec.id} in initial Dinosaur Island Sanctuary`
+    );
+  }
+  const initialCoverage = getClearingDensityReport(state.creatures);
+  assert.equal(initialCoverage.total, DINOSAUR_ISLAND_CLEARINGS.length);
+  assert.equal(
+    initialCoverage.filled,
+    initialCoverage.total,
+    `All ${initialCoverage.total} clearings must start populated, got ${initialCoverage.filled}`
+  );
+
+  // 4. Manual procedural wave spawns 2 predators + 3 herbivores dynamically into the target clearing
+  const beforeCount = state.creatures.length;
+  const beforePreds = state.creatures.filter((c) => c.diet === 'carnivore').length;
+  const beforeHerbs = state.creatures.filter((c) => c.diet === 'herbivore').length;
+  state = triggerProceduralAnimalWave(state, DINOSAUR_ISLAND_CENTER.x - 126, DINOSAUR_ISLAND_CENTER.z - 28, 'west_raptor_valley');
+  assert.equal(state.wave.waveNumber, 2);
+  assert.equal(state.wave.lastWavePredators, 2);
+  assert.equal(state.wave.lastWaveHerbivores, 3);
+  assert.ok(state.creatures.length >= beforeCount + 5);
+  assert.ok(state.creatures.filter((c) => c.diet === 'carnivore').length >= beforePreds + 2);
+  assert.ok(state.creatures.filter((c) => c.diet === 'herbivore').length >= beforeHerbs + 3);
+
+  // 5. Real-time auto wave director refills an emptied clearing automatically when player explores on Dinosaur Island
+  const emptyClearing = DINOSAUR_ISLAND_CLEARINGS[3];
+  const emptyX = DINOSAUR_ISLAND_CENTER.x + emptyClearing.localX;
+  const emptyZ = DINOSAUR_ISLAND_CENTER.z + emptyClearing.localZ;
+  state = {
+    ...state,
+    creatures: state.creatures.filter(
+      (c) => c.domain !== 'land' || Math.hypot(c.x - emptyX, c.z - emptyZ) > emptyClearing.radius + 10
+    ),
+    wave: { ...state.wave, enabled: true, nextWaveInSec: 12 },
+  };
+  assert.equal(countLandFaunaNear(state.creatures, emptyX, emptyZ, emptyClearing.radius), 0);
+
+  let autoWaveFired = false;
+  for (let i = 0; i < 40; i++) {
+    state = stepDinoSanctuaryState(state, 0.1, 10 + i * 0.1, emptyX, emptyZ, true);
+    if (state.wave.waveJustTriggered) autoWaveFired = true;
+  }
+  assert.equal(autoWaveFired, true, 'Real-time wave director must automatically spawn a wave into an empty clearing');
+  assert.ok(
+    countLandFaunaNear(state.creatures, emptyX, emptyZ, 55) >= 4,
+    'Empty clearing must be dynamically repopulated with predators and herbivores'
+  );
+
+  // 6. Auto waves toggle & population cap hold cleanly even after many repeated waves
+  state = setProceduralWavesEnabled(state, false);
+  assert.equal(state.wave.enabled, false);
+  for (let w = 0; w < 22; w++) {
+    state = triggerProceduralAnimalWave(state, DINOSAUR_EXPLORER_SPAWN.x, DINOSAUR_EXPLORER_SPAWN.z);
+  }
+  assert.ok(
+    state.creatures.length <= DINO_SANCTUARY_MAX_CREATURES,
+    `Population must stay capped at ${DINO_SANCTUARY_MAX_CREATURES}, got ${state.creatures.length}`
+  );
+  const hud = extractDinoSanctuaryHud(state, DINOSAUR_EXPLORER_SPAWN.x, DINOSAUR_EXPLORER_SPAWN.z);
+  assert.equal(hud.wave.totalClearings, 8);
+  assert.equal(hud.wave.filledClearings, 8);
+});
+
+test('90. Defined animal walk/run movement paths, Refresh Population & North Grand Water Gate + Backside Ocean Water Bridge', async () => {
+  const {
+    SANCTUARY_MOVEMENT_PATHS,
+    DINO_SANCTUARY_MAX_CREATURES,
+    createInitialDinoSanctuaryState,
+    refreshSanctuaryPopulation,
+    stepDinoSanctuaryState,
+  } = await import('./dinoSanctuaryCatalog');
+
+  // 1. Curated movement paths exist and every spawned land animal gets a multi-waypoint trajectory
+  assert.ok(SANCTUARY_MOVEMENT_PATHS.length >= 6);
+  let sanctuary = createInitialDinoSanctuaryState();
+  const landAnimals = sanctuary.creatures.filter((c) => c.domain === 'land');
+  assert.ok(landAnimals.length >= 50);
+  for (const a of landAnimals) {
+    assert.ok(
+      a.pathWaypoints.length >= 4,
+      `Land animal ${a.speciesId} must have at least 4 defined movement waypoints`
+    );
+    assert.ok(
+      a.gait === 'walk' || a.gait === 'run',
+      `Land animal ${a.speciesId} must use walk or run gait, got ${a.gait}`
+    );
+  }
+  const initialRunners = landAnimals.filter((a) => a.gait === 'run').length;
+  const initialWalkers = landAnimals.filter((a) => a.gait === 'walk').length;
+  assert.ok(initialRunners >= 8, `Expected multiple running animals, got ${initialRunners}`);
+  assert.ok(initialWalkers >= 15, `Expected multiple walking animals, got ${initialWalkers}`);
+
+  // 2. Stepping advances land animals smoothly along their defined trajectories (never stuck static)
+  const sampleBefore = landAnimals.slice(0, 12).map((a) => ({ id: a.id, x: a.x, z: a.z }));
+  for (let i = 0; i < 30; i++) {
+    sanctuary = stepDinoSanctuaryState(
+      sanctuary,
+      0.1,
+      2 + i * 0.1,
+      DINOSAUR_ISLAND_CENTER.x,
+      DINOSAUR_ISLAND_CENTER.z,
+      true
+    );
+  }
+  let movedCount = 0;
+  for (const b of sampleBefore) {
+    const after = sanctuary.creatures.find((c) => c.id === b.id);
+    if (after && Math.hypot(after.x - b.x, after.z - b.z) > 1.0) movedCount++;
+  }
+  assert.ok(
+    movedCount >= 10,
+    `Expected at least 10/12 sampled animals to actively move along trajectories, got ${movedCount}`
+  );
+
+  // 3. Refresh Population restores thinned scenes and populates walking/running animals near the explorer
+  const thinned = {
+    ...sanctuary,
+    creatures: sanctuary.creatures.slice(0, 10),
+  };
+  const refreshed = refreshSanctuaryPopulation(
+    thinned,
+    DINOSAUR_ISLAND_CENTER.x,
+    DINOSAUR_ISLAND_CENTER.z - 120
+  );
+  assert.ok(
+    refreshed.creatures.length >= 75 && refreshed.creatures.length <= DINO_SANCTUARY_MAX_CREATURES,
+    `Refresh Population must restore all 75+ species within cap, got ${refreshed.creatures.length}`
+  );
+
+  // 4. Backside North Ocean Water Bridge is dry, elevated, walkable/drivable & part of Dinosaur Island
+  const bridgeMidX = DINOSAUR_NORTH_ARRIVAL_SPAWN.x;
+  const bridgeMidZ = DINOSAUR_NORTH_ARRIVAL_SPAWN.z;
+  assert.equal(isOnDinosaurNorthWaterBridge(bridgeMidX, bridgeMidZ), true);
+  assert.equal(isOnDinosaurNorthWaterBridge(bridgeMidX, DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinZ + 4), true);
+  assert.equal(isOnDinosaurIsland(bridgeMidX, bridgeMidZ), true);
+  assert.equal(isWaterAt(bridgeMidX, bridgeMidZ), false, 'North Water Bridge must be completely dry above ocean water');
+  const deckH = dinosaurNorthWaterBridgeHeightAt(bridgeMidX, bridgeMidZ);
+  assert.ok(deckH !== null && deckH >= 2.0, `Expected North Water Bridge deck >= 2.0m, got ${deckH}`);
+  assert.ok(walkableHeightAt(bridgeMidX, bridgeMidZ) >= 2.0);
+
+  // 5. Entering from the backside over the North Water Bridge auto-opens the North Grand Water Gate,
+  //    AND the manual gate switch toggles the North Gate cleanly on both sides!
+  let jp = createInitialDinosaurIslandState(12.0);
+  const northGateX = DINOSAUR_ISLAND_CENTER.x;
+  const northGateOutsideZ = -40; // right on the North Water Bridge approaching the North Gate!
+  for (let i = 0; i < 20; i++) {
+    jp = stepDinosaurIslandState(jp, northGateX, northGateOutsideZ, true, 0.1, 12.0).state;
+  }
+  assert.equal(jp.nearestGateIndex, 2, 'Nearest gate from North Water Bridge must be north_gate (index 2)');
+  assert.ok(
+    jp.perimeterGateProgress[2] > 0.85,
+    `Approaching North Gate from the Water Bridge must auto-open it wide, got ${jp.perimeterGateProgress[2]}`
+  );
+
+  // Manual switch closes North Gate, then toggles it back open cleanly
+  jp = toggleJurassicGate(jp, 2);
+  assert.equal(jp.perimeterGateTargetOpen[2], false);
+  jp = toggleJurassicGate(jp, 2);
+  assert.equal(jp.perimeterGateTargetOpen[2], true);
+
+  // 6. Safari Car drives smoothly onto the North Water Bridge without hitting the island boundary clamp
+  let car: ReturnType<typeof stepSafariCarState> = {
+    x: DINOSAUR_ISLAND_CENTER.x,
+    z: -32,
+    heading: Math.PI, // facing North (-Z) out onto the North Water Bridge
+    speed: 14,
+    speedKmh: 50,
+    steerAngle: 0,
+    wheelSpin: 0,
+  };
+  for (let i = 0; i < 20; i++) {
+    car = stepSafariCarState(car, 1, 0, false, [false, false, false, false], 0.1, isWaterAt);
+  }
+  assert.ok(
+    car.z < -55 && isOnDinosaurNorthWaterBridge(car.x, car.z),
+    `Safari Car must drive smoothly out onto the North Water Bridge, ended at (${car.x.toFixed(1)}, ${car.z.toFixed(1)})`
+  );
+});
 
 

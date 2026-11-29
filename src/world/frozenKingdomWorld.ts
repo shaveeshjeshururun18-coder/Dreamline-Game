@@ -23,6 +23,7 @@ import {
 } from '../game/frozenKingdom';
 import { distanceToRail, groundHeightAt } from '../game/terrain';
 import type { InteractableItem } from '../game/types';
+import { createBiomeWildlifeWorld3D } from './biomeWildlife3D';
 
 export interface FrozenKingdomWorldSystem {
   surfaceGroup: THREE.Group;
@@ -723,9 +724,18 @@ export function buildFrozenKingdomWorld(isSoftwareGl: boolean): FrozenKingdomWor
   // Keep cave geometry hidden when player is outdoors on the surface for maximum frame rate!
   caveGroup.visible = false;
 
+  // Arctic Snow & Glacial Ice-Floe Wildlife (Polar Bear & Cub, Harp Seals, Bowhead Whale, Snow Reindeer, White Arctic Fox — 0 snakes!)
+  const snowWildlife = createBiomeWildlifeWorld3D('snow');
+  surfaceGroup.add(snowWildlife.root);
+  disposables.push(snowWildlife);
+
   const update = (elapsed: number, lanternStrength: number, inCave: boolean) => {
     caveGroup.visible = inCave;
     warmWinMat.emissiveIntensity = 1.0 + lanternStrength * 1.1;
+
+    if (!inCave) {
+      snowWildlife.update(elapsed);
+    }
 
     if (inCave) {
       const pulse = 1.25 + Math.sin(elapsed * 1.8) * 0.25;

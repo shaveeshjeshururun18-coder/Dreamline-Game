@@ -249,9 +249,14 @@ export function createDirtBike49ccRig(castShadows: boolean): DirtBike49ccRig {
   modelAlignGroup.add(contactShadow);
 
   const bikeLeanGroup = new THREE.Group();
+  // Rear-wheel axle wheelie pivot at (0.46, 0.23, 0) so the front wheel lifts cleanly skyward while the rear tire stays planted!
+  const wheeliePivotGroup = new THREE.Group();
+  wheeliePivotGroup.position.set(0.46, 0.23, 0);
   const chassisGroup = new THREE.Group();
+  chassisGroup.position.set(-0.46, -0.23, 0);
   modelAlignGroup.add(bikeLeanGroup);
-  bikeLeanGroup.add(chassisGroup);
+  bikeLeanGroup.add(wheeliePivotGroup);
+  wheeliePivotGroup.add(chassisGroup);
 
   // Helper to build the exact knobby off-road dirt bike wheel using InstancedMesh for lugs (blazing fast even on software WebGL!)
   const dummyObj = new THREE.Object3D();
@@ -968,17 +973,23 @@ export function createDirtBike49ccRig(castShadows: boolean): DirtBike49ccRig {
     frontWheelSpinGroup.rotation.z = state.wheelSpin;
     rearWheelSpinGroup.rotation.z = state.wheelSpin;
 
-    // 4. Kickstand fold animation & realistic lean (kickstand lean when parked, carving lean in turns!)
+    // 4. Kickstand fold animation, carving lean & authentic rear-axle motocross wheelie!
     const targetStandAngle = state.kickstandDown ? 0 : -1.32;
     kickstandPivotGroup.rotation.z +=
       (targetStandAngle - kickstandPivotGroup.rotation.z) * Math.min(1, safeDt * 12);
     bikeLeanGroup.rotation.x = state.leanAngle;
 
-    // 5. Inverted USD front fork compression, rear mono-shock & forward braking dive
-    frontSuspensionLowerGroup.position.y = state.forkCompression * 0.068;
-    chassisGroup.position.y = -state.forkCompression * 0.032;
-    chassisGroup.rotation.z = state.brakeDive * 0.058;
-    rearSwingarmPivot.rotation.z = state.forkCompression * 0.08;
+    const wheelieRad = state.wheelieAngle ?? 0;
+    wheeliePivotGroup.rotation.z = -wheelieRad;
+    riderGroup.rotation.z = -wheelieRad * 0.16;
+    contactShadow.position.x = 0.02 + wheelieRad * 0.28;
+    contactShadow.scale.set(Math.max(0.68, 1 - wheelieRad * 0.28), 1, 1);
+
+    // 5. Inverted USD front fork compression (extends slightly during wheelie), rear mono-shock & forward braking dive
+    frontSuspensionLowerGroup.position.y = state.forkCompression * 0.068 - Math.min(0.055, wheelieRad * 0.075);
+    chassisGroup.position.y = -0.23 - state.forkCompression * 0.032;
+    chassisGroup.rotation.z = wheelieRad > 0.04 ? 0 : state.brakeDive * 0.058;
+    rearSwingarmPivot.rotation.z = state.forkCompression * 0.08 + wheelieRad * 0.06;
 
     // 6. Throttle grip twist & hand brake lever squeeze
     const targetTwist = state.revving ? -0.45 : 0;

@@ -7,6 +7,7 @@ import {
   isOceanAt,
 } from './terrain';
 import { isInsideExhibitionIsland, isOnOceanBusCauseway } from './exhibitionComplex';
+import { isInsideAdventureBridgeFootprint } from './adventureSkyBridge';
 
 export type BusDispatchPhase =
   | 'idle'
@@ -54,11 +55,13 @@ export function clampToBusDrivablePoint(x: number, z: number): { x: number; z: n
   let cx = x;
   let cz = z;
 
-  // Permit driving & mobile hailing freely on the Ocean Exhibition Complex Island and its Ocean Bus Causeway!
+  // Permit driving & mobile hailing freely on the Ocean Exhibition Complex Island, Ocean Bus Causeway, AND Grand Sky Adventure Bridge!
   const onExhibitionOrCauseway =
-    isInsideExhibitionIsland(cx, cz, -1.5) || isOnOceanBusCauseway(cx, cz);
+    isInsideExhibitionIsland(cx, cz, -1.5) ||
+    isOnOceanBusCauseway(cx, cz) ||
+    isInsideAdventureBridgeFootprint(cx, cz, 0.2);
 
-  // Keep inside mainland west of Kadalkarai shoreline if someone requests a deep ocean point outside the Exhibition causeway
+  // Keep inside mainland west of Kadalkarai shoreline if someone requests a deep ocean point outside the Exhibition causeway or Sky Bridge
   if (!onExhibitionOrCauseway && (isOceanAt(cx, cz) || cx > 103)) {
     cx = Math.min(cx, 99.5);
     cz = Math.max(-24, Math.min(96, cz));

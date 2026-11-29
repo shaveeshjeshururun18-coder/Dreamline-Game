@@ -44,6 +44,11 @@ export const VEHICLE_PREVIEW_IMAGES: Record<AnyVehiclePreviewId, string> = {
   orange_heli: previewSkyExplorer,
   dreamline_train: previewDreamlineTrain,
   batmobile: '/assets/aistudio/images__13__2a66b595.jpeg',
+  aetheria_v01:
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='#0b1322'/><stop offset='55%' stop-color='#111d30'/><stop offset='100%' stop-color='#060a12'/></linearGradient><linearGradient id='body' x1='0' y1='0' x2='1' y2='0'><stop offset='0%' stop-color='#cfd9e6'/><stop offset='50%' stop-color='#eef4fa'/><stop offset='100%' stop-color='#8b9cb3'/></linearGradient><linearGradient id='glow' x1='0' y1='0' x2='0' y2='1'><stop offset='0%' stop-color='#00f2ff' stop-opacity='0.65'/><stop offset='100%' stop-color='#00f2ff' stop-opacity='0'/></linearGradient></defs><rect width='320' height='180' fill='url(%23bg)'/><ellipse cx='162' cy='144' rx='118' ry='14' fill='url(%23glow)'/><polygon points='115,92 178,76 286,58 240,86' fill='#141b26' stroke='#38bdf8' stroke-width='1.5' opacity='0.88'/><path d='M48 118 Q76 92 134 86 L204 86 Q256 92 276 112 L268 124 L54 124 Z' fill='url(%23body)' stroke='#94a3b8' stroke-width='1.5'/><path d='M104 94 Q152 68 214 84 L196 102 L112 102 Z' fill='#09131e' stroke='#38bdf8' stroke-width='1.4'/><line x1='52' y1='114' x2='76' y2='106' stroke='#00f2ff' stroke-width='3' stroke-linecap='round'/><line x1='244' y1='104' x2='272' y2='106' stroke='#ff1e38' stroke-width='3.5' stroke-linecap='round'/><ellipse cx='96' cy='124' rx='22' ry='10' fill='#0f172a' stroke='#00f2ff' stroke-width='2.5'/><ellipse cx='226' cy='124' rx='22' ry='10' fill='#0f172a' stroke='#00f2ff' stroke-width='2.5'/><polygon points='76,128 116,128 106,158 86,158' fill='url(%23glow)'/><polygon points='206,128 246,128 236,158 216,158' fill='url(%23glow)'/><text x='18' y='28' font-family='Arial,sans-serif' font-weight='800' letter-spacing='2' font-size='15' fill='#f8fafc'>AETHERIA <tspan fill='#00f2ff'>V-01</tspan></text><text x='18' y='44' font-family='Arial,sans-serif' letter-spacing='1.5' font-size='9' fill='#94a3b8'>VTOL SKY HYPERCAR · GROUND ↔ FLIGHT</text></svg>`
+    ),
 };
 
 export function getVehiclePreviewImage(id: AnyVehiclePreviewId): string {

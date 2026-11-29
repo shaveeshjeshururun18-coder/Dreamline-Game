@@ -32,6 +32,13 @@ export const AIRPORT_JET_PARK_POS = {
   heading: Math.PI * 0.5, // Facing East toward Runway 09 threshold
 } as const;
 
+export const HERO_STATUES_PLAZA_POS = {
+  x: 277,
+  y: AIRPORT_GROUND_Y,
+  z: -279,
+  radius: 18,
+} as const;
+
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -45,6 +52,11 @@ export function isInsideAirport(x: number, z: number, pad = 0): boolean {
 }
 
 export function applyAirportTerrainHeight(x: number, z: number, baseH: number): number {
+  const dStatues = Math.hypot(x - HERO_STATUES_PLAZA_POS.x, z - HERO_STATUES_PLAZA_POS.z);
+  if (dStatues < HERO_STATUES_PLAZA_POS.radius + 12) {
+    const statueBlend = 1 - smoothstep(HERO_STATUES_PLAZA_POS.radius, HERO_STATUES_PLAZA_POS.radius + 12, dStatues);
+    baseH = baseH * (1 - statueBlend) + AIRPORT_GROUND_Y * statueBlend;
+  }
   if (!isInsideAirport(x, z, 20)) return baseH;
   const dx = Math.max(0, Math.abs(x - AIRPORT_CENTER.x) - AIRPORT_HALF_X);
   const dz = Math.max(0, Math.abs(z - AIRPORT_CENTER.z) - AIRPORT_HALF_Z);

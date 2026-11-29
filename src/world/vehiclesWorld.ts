@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BUS_STOPS, SOVEREIGN_SHORE_BERTH, sampleBusRoad } from '../game/vehicles';
 import { DINOSAUR_MARINA_BOAT_BERTH } from '../game/dinosaurIsland';
-import { WATER_LEVEL, groundHeightAt, isOceanAt } from '../game/terrain';
+import { WATER_LEVEL, groundHeightAt, isOceanAt, walkableHeightWithFloor } from '../game/terrain';
+import { getAdventureBridgeFloorHeight, sampleAdventureBridgeSlope } from '../game/adventureSkyBridge';
 import { vaultFloorYAt } from '../game/homeUndergroundVault';
 import type { BoatId, BoatState, BusState, InteractableItem } from '../game/types';
 import type { ProceduralTextureSet } from './textures';
@@ -212,10 +213,24 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
 
   let busWheelAngle = 0;
 
+  busGroup.rotation.order = 'YXZ';
+
   const syncBus = (bus: BusState, _time: number, lanternStrength: number) => {
-    const by = (bus.inVault ? vaultFloorYAt(bus.worldX, bus.worldZ) : groundHeightAt(bus.worldX, bus.worldZ)) + 0.06;
+    const prevY = busGroup.position.y > 0.2 ? busGroup.position.y : groundHeightAt(bus.worldX, bus.worldZ);
+    const bridgeDeckY = bus.inVault
+      ? null
+      : getAdventureBridgeFloorHeight(bus.worldX, bus.worldZ, prevY + 1.2);
+    const by =
+      (bus.inVault
+        ? vaultFloorYAt(bus.worldX, bus.worldZ)
+        : bridgeDeckY !== null
+          ? bridgeDeckY
+          : walkableHeightWithFloor(bus.worldX, bus.worldZ, prevY)) + 0.06;
     busGroup.position.set(bus.worldX, by, bus.worldZ);
     busGroup.rotation.y = bus.heading;
+    const targetPitch =
+      bridgeDeckY !== null ? -sampleAdventureBridgeSlope(bus.worldX) * Math.sin(bus.heading) : 0;
+    busGroup.rotation.x += (targetPitch - busGroup.rotation.x) * 0.25;
 
     busDoor.position.z = 2.45 - bus.doorOpen * 0.75;
     busWheelAngle += (bus.speedKmh / 3.6) * 0.04;

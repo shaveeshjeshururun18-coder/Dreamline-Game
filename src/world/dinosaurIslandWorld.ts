@@ -8,6 +8,7 @@ import {
   DINOSAUR_ISLAND_LAND_RADIUS,
   DINOSAUR_LAKE_WATER_Y,
   DINOSAUR_MARINA_PIER_BOUNDS,
+  DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS,
   DINOSAUR_PERIMETER_GATES,
   DINOSAUR_PERIMETER_WALL_HEIGHT,
   DINOSAUR_PERIMETER_WALL_RADIUS,
@@ -29,16 +30,35 @@ import {
   type DinosaurPerimeterGateSpec,
   type SsjDinosaurSpeciesSpec,
 } from '../game/dinosaurIsland';
-import { WATER_LEVEL, WILDLIFE_FOREST_SANCTUARY_CENTER, groundHeightAt } from '../game/terrain';
+import {
+  WATER_LEVEL,
+  WILDLIFE_FOREST_SANCTUARY_CENTER,
+  groundHeightAt,
+  walkableHeightAt,
+} from '../game/terrain';
 import { vaultFloorYAt } from '../game/homeUndergroundVault';
 import type { InteractableItem } from '../game/types';
+import { createBiomeWildlifeWorld3D } from './biomeWildlife3D';
+import { createDinoSanctuaryWorld3D } from './dinoSanctuary3D';
+import {
+  DINOSAUR_ISLAND_CLEARINGS,
+  SANCTUARY_MOVEMENT_PATHS,
+  type DinoSanctuaryState,
+} from '../game/dinoSanctuaryCatalog';
 
 export interface DinosaurIslandWorldSystem {
   group: THREE.Group;
   gateInteractable: InteractableItem;
+  northGateInteractable: InteractableItem;
   triggerWallShatter: (stage: number) => void;
   setSafariCarOnlyVisible: (onlyCar: boolean) => void;
-  update: (state: DinosaurIslandState, elapsed: number, dt: number, lanternStrength: number) => void;
+  update: (
+    state: DinosaurIslandState,
+    elapsed: number,
+    dt: number,
+    lanternStrength: number,
+    sanctuaryState?: DinoSanctuaryState
+  ) => void;
   dispose: () => void;
 }
 
@@ -729,6 +749,29 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     latchGeo
   );
 
+  const switchPedestalGeo = new THREE.BoxGeometry(1.15, 2.2, 1.15);
+  const switchConsoleGeo = new THREE.BoxGeometry(1.32, 0.72, 1.25);
+  const switchBeaconGeo = new THREE.SphereGeometry(0.42, 10, 8);
+  const switchOpenMat = new THREE.MeshStandardMaterial({
+    color: 0x34d399,
+    emissive: 0x10b981,
+    emissiveIntensity: 1.5,
+    roughness: 0.2,
+  });
+  const switchClosedMat = new THREE.MeshStandardMaterial({
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+  disposables.push(
+    switchPedestalGeo,
+    switchConsoleGeo,
+    switchBeaconGeo,
+    switchOpenMat,
+    switchClosedMat
+  );
+
   const torchFlames: THREE.Mesh[] = [];
   const perimeterGateRigs: Array<{
     spec: DinosaurPerimeterGateSpec;
@@ -737,6 +780,7 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     worldZ: number;
     leftPivot: THREE.Group;
     rightPivot: THREE.Group;
+    switchBeacons: THREE.Mesh[];
   }> = [];
 
   const buildMonumentalPerimeterGate = (spec: DinosaurPerimeterGateSpec, idx: number) => {
@@ -858,6 +902,22 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     const leftPivot = buildDoorLeaf(-1);
     const rightPivot = buildDoorLeaf(1);
     gateGroup.add(leftPivot, rightPivot);
+
+    // Interactive Glowing Gate Control Switch Pedestals on BOTH Outside (+Z) and Inside (-Z) of the Gate!
+    const switchBeacons: THREE.Mesh[] = [];
+    for (const faceZ of [1, -1]) {
+      for (const sideX of [-1, 1]) {
+        const ped = new THREE.Mesh(switchPedestalGeo, stonePillarMat);
+        ped.position.set(sideX * 14.2, 1.1, faceZ * 8.2);
+        const consoleBox = new THREE.Mesh(switchConsoleGeo, darkSteelMat);
+        consoleBox.position.set(sideX * 14.2, 2.42, faceZ * 8.2);
+        const beacon = new THREE.Mesh(switchBeaconGeo, switchClosedMat);
+        beacon.position.set(sideX * 14.2, 3.12, faceZ * 8.2);
+        gateGroup.add(ped, consoleBox, beacon);
+        switchBeacons.push(beacon);
+      }
+    }
+
     group.add(gateGroup);
 
     perimeterGateRigs.push({
@@ -867,21 +927,37 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       worldZ: spot.z,
       leftPivot,
       rightPivot,
+      switchBeacons,
     });
   };
 
   DINOSAUR_PERIMETER_GATES.forEach((spec, idx) => buildMonumentalPerimeterGate(spec, idx));
 
   const southRig = perimeterGateRigs[0];
+  const northRig = perimeterGateRigs[2];
   const gateInteractable: InteractableItem = {
     id: 'jurassic_park_grand_gate',
     kind: 'jurassic_gate_toggle',
-    label: 'Open / Close Jurassic Park Grand Swinging Gate',
-    sublabel: 'ஜுராசிக் பார்க் பிரம்மாண்ட நுழைவாயில் · Auto-Opening Double Gates',
+    metaId: 'nearest_gate',
+    label: 'Switch Jurassic Park Grand Gate (Open / Close)',
+    sublabel: 'ஜுராசிக் பார்க் நுழைவாயில் · Auto-Opening + Manual Switch Both Sides',
     x: southRig.worldX,
     y: southRig.worldY + 1.4,
-    z: southRig.worldZ + 10.0,
-    radius: 22.0,
+    z: southRig.worldZ,
+    radius: 30.0,
+    locationId: 'dinosaur_island',
+  };
+
+  const northGateInteractable: InteractableItem = {
+    id: 'jurassic_park_north_water_gate',
+    kind: 'jurassic_gate_toggle',
+    metaId: 'north_gate',
+    label: 'Switch North Grand Water Gate (Open / Close)',
+    sublabel: 'வடக்கு நீர்பாலம் நுழைவாயில் · Auto-Opening + Manual Switch Both Sides',
+    x: northRig.worldX,
+    y: northRig.worldY + 1.4,
+    z: northRig.worldZ,
+    radius: 34.0,
     locationId: 'dinosaur_island',
   };
 
@@ -1614,6 +1690,185 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     }
   }
 
+  // =========================================================================
+  // 9B. GRAND BACKSIDE OCEAN WATER BRIDGE, ARRIVAL PLAZA & NORTH GRAND AVENUE
+  //     Matches the front Grand Gate experience on the North Backside (x = 560, z = -144..+111):
+  //     Wide 18m drivable & walkable ocean water bridge leading right through the North Grand Water Gate!
+  // =========================================================================
+  const buildNorthWaterBridgeAndAvenue = () => {
+    const b = DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS;
+    const bridgeW = b.maxX - b.minX; // 18m wide
+    const bridgeLen = b.maxZ - b.minZ; // 128m long
+    const bridgeCx = (b.minX + b.maxX) * 0.5; // 560
+    const bridgeCz = (b.minZ + b.maxZ) * 0.5; // -80
+    const deckY = b.deckY; // 2.05
+
+    // 1. Main Ocean Water Bridge Basalt & Timber Deck + Glowing Amber Lane Curbs
+    const nDeckGeo = new THREE.BoxGeometry(bridgeW, 0.58, bridgeLen);
+    const nRoadStripeGeo = new THREE.BoxGeometry(bridgeW - 2.6, 0.08, bridgeLen - 2.0);
+    const nCurbGeo = new THREE.BoxGeometry(0.46, 0.24, bridgeLen);
+    const nRailGeo = new THREE.BoxGeometry(0.32, 0.26, bridgeLen);
+    const nPierColumnGeo = new THREE.CylinderGeometry(1.15, 1.55, 12.5, 10);
+    const nRailPostGeo = new THREE.BoxGeometry(0.42, 1.55, 0.42);
+    const nLanternGeo = new THREE.SphereGeometry(0.36, 8, 8);
+    const nPlazaDeckGeo = new THREE.BoxGeometry(
+      b.plazaMaxX - b.plazaMinX,
+      0.66,
+      b.plazaMaxZ - b.plazaMinZ
+    );
+    const nPlazaTrimGeo = new THREE.BoxGeometry(
+      b.plazaMaxX - b.plazaMinX + 0.6,
+      0.24,
+      b.plazaMaxZ - b.plazaMinZ + 0.6
+    );
+    const nArchPillarGeo = new THREE.BoxGeometry(1.5, 12.6, 1.6);
+    const nArchBeamGeo = new THREE.BoxGeometry(bridgeW + 2.4, 1.5, 1.8);
+    const nAvenueDeckGeo = new THREE.BoxGeometry(13.6, 0.22, 128.0);
+    const nAvenueCurbGeo = new THREE.BoxGeometry(0.42, 0.26, 128.0);
+    const nBridgeSignTex = createSsjGrandArchSignTexture('NORTH OCEAN BRIDGE · JURASSIC PARK');
+    const nBridgeSignMat = new THREE.MeshStandardMaterial({
+      map: nBridgeSignTex,
+      emissive: 0xf59e0b,
+      emissiveMap: nBridgeSignTex,
+      emissiveIntensity: 0.42,
+      roughness: 0.36,
+    });
+    const nBridgeSignGeo = new THREE.PlaneGeometry(15.6, 3.1);
+
+    disposables.push(
+      nDeckGeo,
+      nRoadStripeGeo,
+      nCurbGeo,
+      nRailGeo,
+      nPierColumnGeo,
+      nRailPostGeo,
+      nLanternGeo,
+      nPlazaDeckGeo,
+      nPlazaTrimGeo,
+      nArchPillarGeo,
+      nArchBeamGeo,
+      nAvenueDeckGeo,
+      nAvenueCurbGeo,
+      nBridgeSignTex,
+      nBridgeSignMat,
+      nBridgeSignGeo
+    );
+
+    const nDeck = new THREE.Mesh(nDeckGeo, timberDeckMat);
+    nDeck.position.set(bridgeCx, deckY - 0.29, bridgeCz);
+    nDeck.receiveShadow = true;
+    group.add(nDeck);
+
+    const nRoadSurface = new THREE.Mesh(nRoadStripeGeo, trackAsphaltMat);
+    nRoadSurface.position.set(bridgeCx, deckY + 0.02, bridgeCz);
+    nRoadSurface.receiveShadow = true;
+    group.add(nRoadSurface);
+
+    // Side rails & luminous amber guide strips along both edges of the water bridge
+    for (const side of [-1, 1]) {
+      const rx = bridgeCx + side * (bridgeW * 0.5 - 0.35);
+      const curb = new THREE.Mesh(nCurbGeo, trackCurbGlowMat);
+      curb.position.set(bridgeCx + side * (bridgeW * 0.5 - 1.15), deckY + 0.12, bridgeCz);
+      const topRail = new THREE.Mesh(nRailGeo, darkWoodMat);
+      topRail.position.set(rx, deckY + 1.28, bridgeCz);
+      const midRail = new THREE.Mesh(nRailGeo, warmWoodMat);
+      midRail.position.set(rx, deckY + 0.68, bridgeCz);
+      group.add(curb, topRail, midRail);
+    }
+
+    // Massive stone support piers plunging into the ocean & glowing bridge lanterns every 16m
+    for (let bz = b.minZ + 8; bz <= b.maxZ - 4; bz += 16) {
+      for (const side of [-1, 1]) {
+        const px = bridgeCx + side * (bridgeW * 0.5 - 1.4);
+        const pier = new THREE.Mesh(nPierColumnGeo, stonePillarMat);
+        pier.position.set(px, deckY - 6.3, bz);
+        group.add(pier);
+
+        const post = new THREE.Mesh(nRailPostGeo, darkWoodMat);
+        post.position.set(bridgeCx + side * (bridgeW * 0.5 - 0.35), deckY + 0.78, bz);
+        const lamp = new THREE.Mesh(nLanternGeo, warmWindowMat);
+        lamp.position.set(bridgeCx + side * (bridgeW * 0.5 - 0.35), deckY + 1.72, bz);
+        group.add(post, lamp);
+      }
+    }
+
+    // 3 Monumental Illuminated Suspension Arch Portals spanning overhead along the water bridge!
+    for (const [archIdx, archZ] of [-44, -84, -122].entries()) {
+      for (const side of [-1, 1]) {
+        const pillar = new THREE.Mesh(nArchPillarGeo, stonePillarMat);
+        pillar.position.set(bridgeCx + side * (bridgeW * 0.5 + 0.3), deckY + 6.3, archZ);
+        const topCup = new THREE.Mesh(brazierGeo, darkSteelMat);
+        topCup.position.set(bridgeCx + side * (bridgeW * 0.5 + 0.3), deckY + 13.3, archZ);
+        const flame = new THREE.Mesh(flameGeo, torchFlameMat);
+        flame.position.set(bridgeCx + side * (bridgeW * 0.5 + 0.3), deckY + 14.9, archZ);
+        flame.scale.setScalar(0.85);
+        group.add(pillar, topCup, flame);
+        torchFlames.push(flame);
+      }
+      const beam = new THREE.Mesh(nArchBeamGeo, darkWoodMat);
+      beam.position.set(bridgeCx, deckY + 12.1, archZ);
+      group.add(beam);
+
+      // Welcome sign on the outermost northern bridge arch facing incoming ocean explorers!
+      if (archIdx === 2) {
+        const signOut = new THREE.Mesh(nBridgeSignGeo, nBridgeSignMat);
+        signOut.position.set(bridgeCx, deckY + 12.1, archZ - 0.96);
+        signOut.rotation.y = Math.PI;
+        const signIn = new THREE.Mesh(nBridgeSignGeo, nBridgeSignMat);
+        signIn.position.set(bridgeCx, deckY + 12.1, archZ + 0.96);
+        group.add(signOut, signIn);
+      }
+    }
+
+    // 2. Scenic Northern Ocean Arrival & Turnaround Plaza at the north end of the Water Bridge
+    const plazaCx = (b.plazaMinX + b.plazaMaxX) * 0.5;
+    const plazaCz = (b.plazaMinZ + b.plazaMaxZ) * 0.5;
+    const plazaDeck = new THREE.Mesh(nPlazaDeckGeo, timberDeckMat);
+    plazaDeck.position.set(plazaCx, deckY - 0.33, plazaCz);
+    plazaDeck.receiveShadow = true;
+    const plazaTrim = new THREE.Mesh(nPlazaTrimGeo, stonePillarMat);
+    plazaTrim.position.set(plazaCx, deckY - 0.56, plazaCz);
+    group.add(plazaDeck, plazaTrim);
+
+    for (const sx of [b.plazaMinX + 2.5, b.plazaMaxX - 2.5]) {
+      for (const sz of [b.plazaMinZ + 2.5, b.plazaMaxZ - 2.5]) {
+        const pier = new THREE.Mesh(nPierColumnGeo, stonePillarMat);
+        pier.position.set(sx, deckY - 6.3, sz);
+        const brazier = new THREE.Mesh(brazierGeo, darkSteelMat);
+        brazier.position.set(sx, deckY + 1.8, sz);
+        const flame = new THREE.Mesh(flameGeo, torchFlameMat);
+        flame.position.set(sx, deckY + 3.2, sz);
+        flame.scale.setScalar(0.8);
+        group.add(pier, brazier, flame);
+        torchFlames.push(flame);
+      }
+    }
+
+    // 3. Matching Illuminated North Grand Avenue inside the North Gate connecting straight to the Triangle Track!
+    // Runs from North Gate (lz = -212 -> z = -17) inward to Triangle Track (lz = -84 -> z = 111)
+    const aveCz = (-17 + 111) * 0.5;
+    const aveY = 2.04;
+    const aveRoad = new THREE.Mesh(nAvenueDeckGeo, trackAsphaltMat);
+    aveRoad.position.set(bridgeCx, aveY, aveCz);
+    aveRoad.receiveShadow = true;
+    group.add(aveRoad);
+    for (const side of [-1, 1]) {
+      const aveCurb = new THREE.Mesh(nAvenueCurbGeo, trackCurbGlowMat);
+      aveCurb.position.set(bridgeCx + side * 7.05, aveY + 0.06, aveCz);
+      group.add(aveCurb);
+    }
+    for (let az = -8; az <= 104; az += 18) {
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(nRailPostGeo, darkWoodMat);
+        post.position.set(bridgeCx + side * 8.2, aveY + 0.8, az);
+        const lamp = new THREE.Mesh(nLanternGeo, warmWindowMat);
+        lamp.position.set(bridgeCx + side * 8.2, aveY + 1.75, az);
+        group.add(post, lamp);
+      }
+    }
+  };
+  buildNorthWaterBridgeAndAvenue();
+
   const islandPadY = groundHeightAt(DINOSAUR_ISLAND_HELIPAD_POS.x, DINOSAUR_ISLAND_HELIPAD_POS.z);
   const islandPadGeo = new THREE.CylinderGeometry(6.2, 6.6, 0.24, 24);
   const islandPadTopMat = new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.62 });
@@ -1714,17 +1969,17 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       tail.add(tailMain);
       bodyPivot.add(tail);
     } else if (spec.archetype === 'sauropod') {
-      const torso = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      torso.scale.set(1.55 * s, 1.45 * s, 2.85 * s);
-      torso.position.set(0, 2.25 * s, 0);
+      const torso = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+      torso.scale.set(1.85 * s, 1.65 * s, 3.15 * s);
+      torso.position.set(0, 2.35 * s, 0);
       bodyPivot.add(torso);
 
       const neck = new THREE.Mesh(sharedDinoGeos.cyl, skinMat);
       neck.scale.set(0.55 * s, 3.8 * s, 0.55 * s);
       neck.position.set(0, 4.15 * s, 1.85 * s);
       neck.rotation.x = 0.42;
-      const head = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-      head.scale.set(0.65 * s, 0.55 * s, 0.95 * s);
+      const head = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
+      head.scale.set(0.75 * s, 0.65 * s, 1.15 * s);
       head.position.set(0, 5.85 * s, 2.75 * s);
       bodyPivot.add(neck, head);
 
@@ -1749,21 +2004,21 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       spec.archetype === 'stegosaurus' ||
       spec.archetype === 'ankylosaurus'
     ) {
-      const torso = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      torso.scale.set(1.45 * s, 1.15 * s, 2.55 * s);
-      torso.position.set(0, 1.35 * s, 0);
+      const torso = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+      torso.scale.set(1.75 * s, 1.42 * s, 2.9 * s);
+      torso.position.set(0, 1.4 * s, 0);
       bodyPivot.add(torso);
 
-      const head = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      head.scale.set(0.95 * s, 0.8 * s, 1.2 * s);
-      head.position.set(0, 1.42 * s, 1.7 * s);
+      const head = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+      head.scale.set(1.05 * s, 0.88 * s, 1.45 * s);
+      head.position.set(0, 1.44 * s, 1.72 * s);
       bodyPivot.add(head);
 
       if (spec.archetype === 'triceratops') {
         const frill = new THREE.Mesh(sharedDinoGeos.cyl, accentMat);
-        frill.scale.set(1.45 * s, 0.22 * s, 1.25 * s);
+        frill.scale.set(1.55 * s, 0.22 * s, 1.35 * s);
         frill.rotation.x = Math.PI * 0.4;
-        frill.position.set(0, 1.95 * s, 1.25 * s);
+        frill.position.set(0, 1.98 * s, 1.25 * s);
         bodyPivot.add(frill);
         for (const sx of [-0.35, 0.35]) {
           const horn = new THREE.Mesh(sharedDinoGeos.cone, boneMat);
@@ -1774,15 +2029,15 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
         }
       } else if (spec.archetype === 'stegosaurus') {
         for (let p = 0; p < 6; p++) {
-          const plate = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-          plate.scale.set(0.16 * s, 0.72 * s, 0.48 * s);
-          plate.rotation.x = 0.4;
+          const plate = new THREE.Mesh(sharedDinoGeos.cone, accentMat);
+          plate.scale.set(0.18 * s, 0.82 * s, 0.55 * s);
+          plate.rotation.x = 0.28;
           plate.position.set((p % 2 === 0 ? -0.2 : 0.2) * s, 2.25 * s, -0.95 * s + p * 0.42 * s);
           bodyPivot.add(plate);
         }
       } else {
         const shell = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
-        shell.scale.set(1.75 * s, 0.85 * s, 2.75 * s);
+        shell.scale.set(1.88 * s, 0.92 * s, 2.85 * s);
         shell.position.set(0, 1.72 * s, 0);
         bodyPivot.add(shell);
       }
@@ -1810,35 +2065,35 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       }
       bodyPivot.add(tail);
     } else {
-      const torso = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      torso.scale.set(1.38 * s, 1.48 * s, 2.55 * s);
-      torso.position.set(0, 2.18 * s, 0);
+      // Sculpted organic bipedal theropod / hadrosaur / spinosaurus silhouette (NO rectangular boxes!)
+      const torso = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+      torso.scale.set(1.56 * s, 1.62 * s, 2.85 * s);
+      torso.position.set(0, 2.2 * s, 0);
       torso.rotation.x = -0.14;
       torso.castShadow = !isSoftwareGl;
       bodyPivot.add(torso);
 
-      const belly = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-      belly.scale.set(1.08 * s, 0.45 * s, 2.05 * s);
-      belly.position.set(0, 1.52 * s, 0.08 * s);
+      const belly = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
+      belly.scale.set(1.18 * s, 0.64 * s, 2.25 * s);
+      belly.position.set(0, 1.62 * s, 0.1 * s);
       belly.rotation.x = -0.14;
       bodyPivot.add(belly);
 
       if (spec.archetype === 'spinosaurus') {
-        const sail = new THREE.Mesh(sharedDinoGeos.cyl, accentMat);
-        sail.scale.set(0.18 * s, 2.2 * s, 2.5 * s);
-        sail.rotation.z = Math.PI / 2;
+        const sail = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
+        sail.scale.set(0.22 * s, 2.6 * s, 2.75 * s);
         sail.position.set(0, 3.15 * s, -0.1 * s);
         bodyPivot.add(sail);
       }
 
-      const neck = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      neck.scale.set(0.88 * s, 1.18 * s, 0.98 * s);
+      const neck = new THREE.Mesh(sharedDinoGeos.cyl, skinMat);
+      neck.scale.set(0.76 * s, 1.32 * s, 0.82 * s);
       neck.position.set(0, 2.95 * s, 1.32 * s);
-      neck.rotation.x = 0.34;
+      neck.rotation.x = 0.36;
       bodyPivot.add(neck);
 
-      const head = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-      head.scale.set(1.08 * s, 0.85 * s, 1.75 * s);
+      const head = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+      head.scale.set(1.12 * s, 0.96 * s, 2.05 * s);
       head.position.set(0, 3.68 * s, 2.15 * s);
       bodyPivot.add(head);
 
@@ -1856,8 +2111,8 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
         eye.position.set(side * 0.56 * s, 3.88 * s, 2.28 * s);
         bodyPivot.add(eye);
 
-        const arm = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-        arm.scale.set(0.22 * s, 0.65 * s, 0.28 * s);
+        const arm = new THREE.Mesh(sharedDinoGeos.cyl, accentMat);
+        arm.scale.set(0.2 * s, 0.72 * s, 0.22 * s);
         arm.position.set(side * 0.78 * s, 2.02 * s, 1.05 * s);
         arm.rotation.x = -0.6;
         bodyPivot.add(arm);
@@ -1865,8 +2120,8 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
 
       jaw = new THREE.Group();
       jaw.position.set(0, 3.25 * s, 1.65 * s);
-      const jawMesh = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-      jawMesh.scale.set(0.85 * s, 0.3 * s, 1.45 * s);
+      const jawMesh = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
+      jawMesh.scale.set(0.88 * s, 0.36 * s, 1.65 * s);
       jawMesh.position.set(0, -0.14 * s, 0.65 * s);
       jaw.add(jawMesh);
       bodyPivot.add(jaw);
@@ -1883,14 +2138,14 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       const makeLeg = (side: number) => {
         const p = new THREE.Group();
         p.position.set(side * 0.76 * s, 1.85 * s, -0.15 * s);
-        const upper = new THREE.Mesh(sharedDinoGeos.box, skinMat);
-        upper.scale.set(0.55 * s, 1.25 * s, 0.82 * s);
+        const upper = new THREE.Mesh(sharedDinoGeos.sphere, skinMat);
+        upper.scale.set(0.68 * s, 1.38 * s, 0.96 * s);
         upper.position.set(0, -0.42 * s, 0.05 * s);
-        const lower = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-        lower.scale.set(0.38 * s, 1.08 * s, 0.45 * s);
+        const lower = new THREE.Mesh(sharedDinoGeos.cyl, accentMat);
+        lower.scale.set(0.36 * s, 1.12 * s, 0.42 * s);
         lower.position.set(0, -1.22 * s, -0.1 * s);
-        const foot = new THREE.Mesh(sharedDinoGeos.box, accentMat);
-        foot.scale.set(0.62 * s, 0.24 * s, 0.92 * s);
+        const foot = new THREE.Mesh(sharedDinoGeos.sphere, accentMat);
+        foot.scale.set(0.68 * s, 0.28 * s, 1.05 * s);
         foot.position.set(0, -1.74 * s, 0.18 * s);
         p.add(upper, lower, foot);
         bodyPivot.add(p);
@@ -1909,19 +2164,34 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   const ambientDinos: AnimatedAmbientDino[] = [];
   for (let i = 1; i < SSJ_DINOSAUR_SPECIES.length; i++) {
     const spec = SSJ_DINOSAUR_SPECIES[i];
-    const built = buildSculptedDinoRig(spec);
-    group.add(built.root);
-    ambientDinos.push({
-      spec,
-      root: built.root,
-      leftLeg: built.leftLeg,
-      rightLeg: built.rightLeg,
-      tail: built.tail,
-      wingL: built.wingL,
-      wingR: built.wingR,
-      jaw: built.jaw,
-      phaseOffset: i * 1.17,
-    });
+    // Spawn a lively 2-dinosaur pair (or 3-raptor pack) for each species so 36+ huge dinosaurs roam the island!
+    const herdCount = spec.id === 'velociraptor' ? 3 : spec.archetype === 'marine' ? 1 : 2;
+    for (let h = 0; h < herdCount; h++) {
+      const herdScale = h === 0 ? spec.scale : spec.scale * (0.82 + (h % 2) * 0.08);
+      const herdOffsetX = h === 0 ? 0 : (h % 2 === 1 ? -14 : 16) + (i % 3) * 4;
+      const herdOffsetZ = h === 0 ? 0 : (h % 2 === 1 ? -12 : 14) - (i % 4) * 3;
+      const herdSpec: SsjDinosaurSpeciesSpec = {
+        ...spec,
+        scale: herdScale,
+        localX: spec.localX + herdOffsetX,
+        localZ: spec.localZ + herdOffsetZ,
+        orbitRadius: spec.orbitRadius * (h === 0 ? 1.0 : 0.88),
+        speed: spec.speed * (h === 0 ? 1.0 : 1.12),
+      };
+      const built = buildSculptedDinoRig(herdSpec);
+      group.add(built.root);
+      ambientDinos.push({
+        spec: herdSpec,
+        root: built.root,
+        leftLeg: built.leftLeg,
+        rightLeg: built.rightLeg,
+        tail: built.tail,
+        wingL: built.wingL,
+        wingR: built.wingR,
+        jaw: built.jaw,
+        phaseOffset: i * 1.17 + h * 2.05,
+      });
+    }
   }
 
   // =========================================================================
@@ -2077,7 +2347,7 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   group.add(tracerMesh, muzzleMesh);
 
   // =========================================================================
-  // 13. DENSE 1 KM PRIMEVAL JUNGLE FOREST (~1,650 INSTANCED TREES, PALMS, FERNS & BOULDERS)
+  // 13. OPEN SUNLIT SAFARI PARKLAND (SPARSE PERIMETER GROVES, ZERO BLOCKING PINE WALLS!)
   // =========================================================================
   const wildLocalX = WILDLIFE_FOREST_SANCTUARY_CENTER.x - ix;
   const wildLocalZ = WILDLIFE_FOREST_SANCTUARY_CENTER.z - iz;
@@ -2086,22 +2356,34 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     const wx = ix + lx;
     const wz = iz + lz;
     const r = Math.hypot(lx, lz);
-    if (r > DINOSAUR_PERIMETER_WALL_RADIUS - 14) return true; // Keep 360° perimeter wall & patrol road clear
+    // Keep the vast central savanna valley (r < 118m) completely open so animals & herds are clearly visible!
+    if (r < 118) return true;
+    if (r > DINOSAUR_PERIMETER_WALL_RADIUS - 16) return true; // Keep 360° perimeter wall & patrol road clear
     for (const g of DINOSAUR_PERIMETER_GATES) {
-      if (Math.hypot(lx - g.lx, lz - g.lz) < 34) return true; // Keep all 4 monumental gates completely clear
+      if (Math.hypot(lx - g.lx, lz - g.lz) < 42) return true; // Keep all 4 monumental gates wide open
     }
-    if (distanceToDinosaurTriangleTrack(wx, wz) < 11.5) return true; // Keep Grand Triangle Track wide & scenic!
-    if (Math.abs(lx) < 16 && lz > 96 && lz < 224) return true; // Grand Jurassic Avenue
-    if (Math.hypot(lx, lz - 112) < 30) return true; // Rotunda Visitor Center
-    if (Math.hypot(lx + 72, lz - 84) < 22) return true; // Park Hostel
-    if (Math.hypot(lx + 94, lz + 74) < 18) return true; // Glass Pavilion
-    if (Math.hypot(lx + 24, lz + 124) < 18) return true; // Genomic Lab
-    if (Math.hypot(lx + 34, lz - 182) < 18) return true; // Helipad clearing
-    if (Math.hypot(lx - wildLocalX, lz - wildLocalZ) < 32) return true; // Wildlife Valley
-    if (Math.hypot(lx - 44, lz + 176) < 28) return true; // Northern waterfall massif
-    if (dinoCrystalLakeNormDist(wx, wz) < 1.14) return true; // Scenic Crystal Lake
+    // Keep ALL 8 procedural-wave clearings completely tree-free so no tree blocks wildlife!
+    for (const cl of DINOSAUR_ISLAND_CLEARINGS) {
+      if (Math.hypot(lx - cl.localX, lz - cl.localZ) < cl.radius + 8) return true;
+    }
+    // Keep ALL defined animal walk/run movement path waypoints completely clear!
+    for (const path of SANCTUARY_MOVEMENT_PATHS) {
+      for (const wp of path.localWaypoints) {
+        if (Math.hypot(lx - wp.lx, lz - wp.lz) < 22) return true;
+      }
+    }
+    if (distanceToDinosaurTriangleTrack(wx, wz) < 16.0) return true; // Keep Grand Triangle Track wide & scenic!
+    if (Math.abs(lx) < 52 && lz > 85 && lz < 232) return true; // Wide-open South Grand Promenade & Safari Avenue
+    if (Math.hypot(lx, lz - 112) < 34) return true; // Rotunda Visitor Center
+    if (Math.hypot(lx + 72, lz - 84) < 26) return true; // Park Hostel
+    if (Math.hypot(lx + 94, lz + 74) < 22) return true; // Glass Pavilion
+    if (Math.hypot(lx + 24, lz + 124) < 22) return true; // Genomic Lab
+    if (Math.hypot(lx + 34, lz - 182) < 22) return true; // Helipad clearing
+    if (Math.hypot(lx - wildLocalX, lz - wildLocalZ) < 38) return true; // Wildlife Valley
+    if (Math.hypot(lx - 44, lz + 176) < 30) return true; // Northern waterfall massif
+    if (dinoCrystalLakeNormDist(wx, wz) < 1.32) return true; // Scenic Crystal Lake & shoreline overlook
     if (lz >= DINOSAUR_RIVER_START_LZ - 6 && lz <= DINOSAUR_RIVER_END_LZ + 6) {
-      if (Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + 6.0) return true;
+      if (Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + 9.0) return true;
     }
     return false;
   };
@@ -2110,31 +2392,34 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   const palmSpots: Array<[number, number, number]> = [];
   const fernSpots: Array<[number, number, number]> = [];
 
-  for (let i = 0; i < 760; i++) {
+  // Sparse, airy savanna perimeter accents (~85% fewer trees than before so creatures take center stage!)
+  for (let i = 0; i < 160; i++) {
     const ang = (i * 2.3999632) % (Math.PI * 2);
-    const rad = 18 + Math.sqrt((i + 0.5) / 760) * (DINOSAUR_PERIMETER_WALL_RADIUS - 32);
+    const rad = 118 + Math.sqrt((i + 0.5) / 160) * (DINOSAUR_PERIMETER_WALL_RADIUS - 136);
     const lx = Math.cos(ang) * rad;
     const lz = Math.sin(ang) * rad;
     if (isClearing(lx, lz)) continue;
 
     const wx = ix + lx;
     const wz = iz + lz;
-    const sc = 0.96 + (i % 5) * 0.24;
-    if (i % 5 === 0) {
-      palmSpots.push([wx, wz, sc * 0.92]);
-    } else if (i % 6 === 1) {
-      fernSpots.push([wx, wz, 0.9 + (i % 4) * 0.32]);
+    const sc = 0.85 + (i % 4) * 0.16;
+    if (i % 3 === 0) {
+      // Open tall tropical palms (thin trunks, zero eye-level foliage blockage!)
+      palmSpots.push([wx, wz, sc * 0.95]);
+    } else if (i % 3 === 1) {
+      // Low ground ferns (keeps horizon 100% open!)
+      fernSpots.push([wx, wz, 0.85 + (i % 3) * 0.25]);
     } else {
       pineSpots.push([wx, wz, sc]);
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.32, 0.52, 6.2, 6);
-  const lowerCanopyGeo = new THREE.ConeGeometry(3.4, 8.2, 7);
-  const upperCanopyGeo = new THREE.ConeGeometry(2.35, 6.4, 7);
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 8.6, 6);
-  const palmCrownGeo = new THREE.ConeGeometry(4.2, 2.2, 7);
-  const fernGeo = new THREE.ConeGeometry(2.4, 1.35, 6);
+  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 6.2, 6);
+  const lowerCanopyGeo = new THREE.ConeGeometry(2.6, 6.8, 7);
+  const upperCanopyGeo = new THREE.ConeGeometry(1.85, 5.2, 7);
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 9.2, 6);
+  const palmCrownGeo = new THREE.ConeGeometry(3.8, 1.9, 7);
+  const fernGeo = new THREE.ConeGeometry(2.1, 1.05, 6);
   const rockGeo = new THREE.DodecahedronGeometry(2.1, 0);
   disposables.push(
     trunkGeo,
@@ -2146,60 +2431,92 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     rockGeo
   );
 
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, pineTrunkMat, pineSpots.length);
-  const lowerCanopyInst = new THREE.InstancedMesh(lowerCanopyGeo, pineLeafMat, pineSpots.length);
-  const upperCanopyInst = new THREE.InstancedMesh(upperCanopyGeo, pineCrownMat, pineSpots.length);
-  pineSpots.forEach(([px, pz, sc], idx) => {
-    const py = groundHeightAt(px, pz);
-    dummy.position.set(px, py + 3.1 * sc, pz);
-    dummy.rotation.set(0, idx * 0.9, 0);
+  if (pineSpots.length > 0) {
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, pineTrunkMat, pineSpots.length);
+    const lowerCanopyInst = new THREE.InstancedMesh(lowerCanopyGeo, pineLeafMat, pineSpots.length);
+    const upperCanopyInst = new THREE.InstancedMesh(upperCanopyGeo, pineCrownMat, pineSpots.length);
+    pineSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      dummy.position.set(px, py + 3.1 * sc, pz);
+      dummy.rotation.set(0, idx * 0.9, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(px, py + 7.6 * sc, pz);
+      dummy.updateMatrix();
+      lowerCanopyInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(px, py + 11.0 * sc, pz);
+      dummy.updateMatrix();
+      upperCanopyInst.setMatrixAt(idx, dummy.matrix);
+    });
+    trunkInst.instanceMatrix.needsUpdate = true;
+    lowerCanopyInst.instanceMatrix.needsUpdate = true;
+    upperCanopyInst.instanceMatrix.needsUpdate = true;
+    group.add(trunkInst, lowerCanopyInst, upperCanopyInst);
+  }
+
+  if (palmSpots.length > 0) {
+    const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, pineTrunkMat, palmSpots.length);
+    const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmFrondMat, palmSpots.length);
+    palmSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      dummy.position.set(px, py + 4.5 * sc, pz);
+      dummy.rotation.set(0.08, idx * 1.3, 0.06);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      palmTrunkInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(px, py + 9.2 * sc, pz);
+      dummy.rotation.set(Math.PI, idx * 1.3, 0);
+      dummy.updateMatrix();
+      palmCrownInst.setMatrixAt(idx, dummy.matrix);
+    });
+    palmTrunkInst.instanceMatrix.needsUpdate = true;
+    palmCrownInst.instanceMatrix.needsUpdate = true;
+    group.add(palmTrunkInst, palmCrownInst);
+  }
+
+  if (fernSpots.length > 0) {
+    const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernSpots.length);
+    fernSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      dummy.position.set(px, py + 0.48 * sc, pz);
+      dummy.rotation.set(0, idx * 1.1, 0);
+      dummy.scale.set(sc * 1.15, sc * 0.78, sc * 1.15);
+      dummy.updateMatrix();
+      fernInst.setMatrixAt(idx, dummy.matrix);
+    });
+    fernInst.instanceMatrix.needsUpdate = true;
+    group.add(fernInst);
+  }
+
+  // Natural scenic mossy logs (keep tree branches/vines cleared so nothing obstructs creature views!)
+  const fallenLogGeo = new THREE.CylinderGeometry(0.42, 0.48, 5.8, 6);
+  disposables.push(fallenLogGeo);
+
+  // Fallen Mossy Jungle Logs & Hollow Trunks scattered naturally across the forest floor
+  const logSpots: Array<[number, number, number, number]> = [];
+  for (let i = 0; i < 68; i++) {
+    const ang = (i * 2.3999632 + 0.7) % (Math.PI * 2);
+    const rad = 28 + ((i * 19) % 162);
+    const lx = Math.cos(ang) * rad;
+    const lz = Math.sin(ang) * rad;
+    if (isClearing(lx, lz)) continue;
+    logSpots.push([ix + lx, iz + lz, 0.85 + (i % 4) * 0.25, ang + 0.8]);
+  }
+  const fallenLogInst = new THREE.InstancedMesh(fallenLogGeo, pineTrunkMat, logSpots.length);
+  logSpots.forEach(([lx, lz, sc, rotY], idx) => {
+    const ly = groundHeightAt(lx, lz);
+    dummy.position.set(lx, ly + 0.36 * sc, lz);
+    dummy.rotation.set(Math.PI * 0.5, rotY, 0.08);
     dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
-    trunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(px, py + 8.0 * sc, pz);
-    dummy.updateMatrix();
-    lowerCanopyInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(px, py + 12.2 * sc, pz);
-    dummy.updateMatrix();
-    upperCanopyInst.setMatrixAt(idx, dummy.matrix);
+    fallenLogInst.setMatrixAt(idx, dummy.matrix);
   });
-  trunkInst.instanceMatrix.needsUpdate = true;
-  lowerCanopyInst.instanceMatrix.needsUpdate = true;
-  upperCanopyInst.instanceMatrix.needsUpdate = true;
-  group.add(trunkInst, lowerCanopyInst, upperCanopyInst);
-
-  const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, pineTrunkMat, palmSpots.length);
-  const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmFrondMat, palmSpots.length);
-  palmSpots.forEach(([px, pz, sc], idx) => {
-    const py = groundHeightAt(px, pz);
-    dummy.position.set(px, py + 4.2 * sc, pz);
-    dummy.rotation.set(0.08, idx * 1.3, 0.06);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    palmTrunkInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(px, py + 8.6 * sc, pz);
-    dummy.rotation.set(Math.PI, idx * 1.3, 0);
-    dummy.updateMatrix();
-    palmCrownInst.setMatrixAt(idx, dummy.matrix);
-  });
-  palmTrunkInst.instanceMatrix.needsUpdate = true;
-  palmCrownInst.instanceMatrix.needsUpdate = true;
-  group.add(palmTrunkInst, palmCrownInst);
-
-  const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernSpots.length);
-  fernSpots.forEach(([px, pz, sc], idx) => {
-    const py = groundHeightAt(px, pz);
-    dummy.position.set(px, py + 0.55 * sc, pz);
-    dummy.rotation.set(0, idx * 1.1, 0);
-    dummy.scale.set(sc * 1.25, sc * 0.85, sc * 1.25);
-    dummy.updateMatrix();
-    fernInst.setMatrixAt(idx, dummy.matrix);
-  });
-  fernInst.instanceMatrix.needsUpdate = true;
-  group.add(fernInst);
+  fallenLogInst.instanceMatrix.needsUpdate = true;
+  group.add(fallenLogInst);
 
   // Mossy Volcanic Boulders lining the 1 KM Riverbanks & Scenic Crystal Lake Shore
   const boulderSpots: Array<[number, number, number]> = [];
@@ -2261,7 +2578,8 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     state: DinosaurIslandState,
     elapsed: number,
     _dt: number,
-    lanternStrength: number
+    lanternStrength: number,
+    sanctuaryState?: DinoSanctuaryState
   ) => {
     // 1. Animate 1 KM Flowing Forest River, Crystal Lake & Waterfall Shader
     riverUniforms.uTime.value = elapsed;
@@ -2296,6 +2614,10 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       const swingAngle = openVal * 1.71; // ±98 degrees wide open!
       rig.leftPivot.rotation.y = swingAngle;
       rig.rightPivot.rotation.y = -swingAngle;
+      const beaconMat = openVal > 0.5 ? switchOpenMat : switchClosedMat;
+      for (let bi = 0; bi < rig.switchBeacons.length; bi++) {
+        rig.switchBeacons[bi].material = beaconMat;
+      }
     }
     const activeRig = perimeterGateRigs[state.nearestGateIndex] ?? perimeterGateRigs[0];
     gateInteractable.x = activeRig.worldX;
@@ -2305,6 +2627,11 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       state.gateOpenProgress > 0.5
         ? `Close ${activeRig.spec.name}`
         : `Open ${activeRig.spec.name}`;
+    const northOpenVal = state.perimeterGateProgress[2] ?? 0;
+    northGateInteractable.label =
+      northOpenVal > 0.5
+        ? `Close ${northRig.spec.name}`
+        : `Open ${northRig.spec.name}`;
 
     // 5. Animate Roaming T-Rex ("Rexy")
     const rexY = groundHeightAt(state.dinoX, state.dinoZ);
@@ -2326,43 +2653,48 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     }
     rexRig.eyeMat.emissiveIntensity = state.dinoAlive ? 1.8 + lanternStrength * 0.8 : 0.15;
 
-    // 6. Animate all 17 other Prehistoric Species across the 1 KM sanctuary
+    // 6. Animate all 35+ Prehistoric Dinosaurs running actively along organic curved/figure-8 jungle trails
     for (let i = 0; i < ambientDinos.length; i++) {
       const d = ambientDinos[i];
-      const ang = elapsed * d.spec.speed * 0.22 + d.phaseOffset;
-      const wx = ix + d.spec.localX + Math.cos(ang) * d.spec.orbitRadius;
-      const wz = iz + d.spec.localZ + Math.sin(ang) * d.spec.orbitRadius;
-      const heading = Math.atan2(-Math.sin(ang), Math.cos(ang));
+      const ang = elapsed * d.spec.speed * 0.42 + d.phaseOffset;
+      const swayR = d.spec.orbitRadius * (0.82 + 0.24 * Math.sin(ang * 1.7 + d.phaseOffset));
+      const wx = ix + d.spec.localX + Math.cos(ang) * swayR;
+      const wz = iz + d.spec.localZ + Math.sin(ang) * swayR + Math.sin(ang * 2.0) * (d.spec.orbitRadius * 0.22);
+      const dx = -Math.sin(ang) * swayR;
+      const dz = Math.cos(ang) * swayR + Math.cos(ang * 2.0) * 2.0 * (d.spec.orbitRadius * 0.22);
+      const heading = Math.atan2(dx, dz);
 
       if (d.spec.archetype === 'pterosaur') {
         const alt = Math.min(
           ROOF_Y - 4.5,
-          (d.spec.altitude ?? 24) + Math.sin(elapsed * 0.9 + d.phaseOffset) * 2.2
+          (d.spec.altitude ?? 24) + Math.sin(elapsed * 1.35 + d.phaseOffset) * 2.8
         );
         d.root.position.set(wx, alt, wz);
         d.root.rotation.y = heading;
-        const flap = Math.sin(elapsed * 5.2 + d.phaseOffset) * 0.46;
+        const flap = Math.sin(elapsed * 6.4 + d.phaseOffset) * 0.52;
         if (d.wingL) d.wingL.rotation.z = flap;
         if (d.wingR) d.wingR.rotation.z = -flap;
       } else if (d.spec.archetype === 'marine') {
-        d.root.position.set(wx, WATER_LEVEL - 0.65 + Math.sin(elapsed * 1.4) * 0.35, wz);
+        d.root.position.set(wx, WATER_LEVEL - 0.55 + Math.sin(elapsed * 1.8) * 0.42, wz);
         d.root.rotation.y = heading;
-        if (d.tail) d.tail.rotation.y = Math.sin(elapsed * 4.2) * 0.42;
+        if (d.tail) d.tail.rotation.y = Math.sin(elapsed * 5.2) * 0.48;
       } else {
         const wy = groundHeightAt(wx, wz);
-        d.root.position.set(wx, Math.max(WATER_LEVEL + 0.15, wy), wz);
+        const bounce = Math.abs(Math.sin(elapsed * 6.8 + d.phaseOffset)) * 0.18;
+        d.root.position.set(wx, Math.max(WATER_LEVEL + 0.15, wy) + bounce, wz);
         d.root.rotation.y = heading;
-        const step = Math.sin(elapsed * 4.5 + d.phaseOffset);
-        if (d.leftLeg) d.leftLeg.rotation.x = step * 0.48;
-        if (d.rightLeg) d.rightLeg.rotation.x = -step * 0.48;
-        if (d.tail) d.tail.rotation.y = Math.sin(elapsed * 2.8 + d.phaseOffset) * 0.22;
+        const step = Math.sin(elapsed * 6.8 + d.phaseOffset);
+        if (d.leftLeg) d.leftLeg.rotation.x = step * 0.58;
+        if (d.rightLeg) d.rightLeg.rotation.x = -step * 0.58;
+        if (d.tail) d.tail.rotation.y = Math.sin(elapsed * 4.2 + d.phaseOffset) * 0.32;
+        if (d.jaw) d.jaw.rotation.x = 0.08 + Math.max(0, Math.sin(elapsed * 2.2 + d.phaseOffset)) * 0.26;
       }
     }
 
-    // 7. Update SSJ Safari Tour Cruiser transform & wheels
+    // 7. Update SSJ Safari Tour Cruiser transform & wheels (flush on North Water Bridge & river bridges too!)
     const carGroundY = state.safariCar.inVault
       ? vaultFloorYAt(state.safariCar.x, state.safariCar.z)
-      : Math.max(WATER_LEVEL + 0.15, groundHeightAt(state.safariCar.x, state.safariCar.z));
+      : Math.max(WATER_LEVEL + 0.15, walkableHeightAt(state.safariCar.x, state.safariCar.z));
     carRoot.position.set(
       state.safariCar.x,
       carGroundY + 0.04,
@@ -2404,7 +2736,23 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       col.mesh.position.y = col.baseY + Math.sin(elapsed * 2.4 + col.phase) * 0.25;
       col.mesh.rotation.y = elapsed * 1.5 + col.phase;
     }
+
+    // 10. Step Multi-Scenery Living Wildlife Ecosystem & 75-Species Dinosaur Sanctuary
+    islandWildlife.update(elapsed);
+    if (sanctuaryState) {
+      sanctuaryWorld.update(sanctuaryState, elapsed);
+    }
   };
+
+  // Multi-Scenery Living Wildlife Ecosystem across Dinosaur Island
+  const islandWildlife = createBiomeWildlifeWorld3D('dinosaur_island');
+  group.add(islandWildlife.root);
+  disposables.push(islandWildlife);
+
+  // Expanded 75-Species Interactive Dinosaur & Wildlife Sanctuary (26 Dinos + 36 Wildlife + 13 Ocean/Water Dinos, ZERO snakes)
+  const sanctuaryWorld = createDinoSanctuaryWorld3D();
+  group.add(sanctuaryWorld.root);
+  disposables.push(sanctuaryWorld);
 
   const setSafariCarOnlyVisible = (onlyCar: boolean) => {
     for (const child of group.children) {
@@ -2415,6 +2763,7 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   return {
     group,
     gateInteractable,
+    northGateInteractable,
     triggerWallShatter,
     setSafariCarOnlyVisible,
     update,

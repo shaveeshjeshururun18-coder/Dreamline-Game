@@ -37,6 +37,9 @@ export interface DirtBike49ccState {
   surface: TerrainSurfaceType;
   dustIntensity: number; // 0..1
   exhaustIntensity: number; // 0..1
+  wheelieAngle: number; // radians (0..0.82 rad, ~0..47 deg front wheel lift!)
+  wheelieDeg: number; // rounded degrees for HUD display
+  wheelieActive: boolean;
   inVault?: boolean;
 }
 
@@ -64,6 +67,9 @@ export function createInitialDirtBikeState(): DirtBike49ccState {
     surface: 'grass',
     dustIntensity: 0,
     exhaustIntensity: 0.25,
+    wheelieAngle: 0,
+    wheelieDeg: 0,
+    wheelieActive: false,
   };
 }
 
@@ -76,7 +82,7 @@ export function createInitialDirtBikeState(): DirtBike49ccState {
  */
 export function stepDirtBike(
   state: DirtBike49ccState,
-  input: ExpeditionVehicleInput & { rev?: boolean },
+  input: ExpeditionVehicleInput & { rev?: boolean; wheelie?: boolean },
   dt: number,
   weather: WeatherType,
   occupied: boolean,
@@ -108,6 +114,9 @@ export function stepDirtBike(
     state.brakeDive *= Math.exp(-8.0 * safeDt);
     state.forkCompression *= Math.exp(-7.0 * safeDt);
     state.dustIntensity *= Math.exp(-5.5 * safeDt);
+    state.wheelieAngle = Math.max(0, state.wheelieAngle - 3.2 * safeDt);
+    state.wheelieDeg = Math.round((state.wheelieAngle * 180) / Math.PI);
+    state.wheelieActive = state.wheelieAngle > 0.08;
 
     const idleRpm = state.engineRunning ? 1850 + Math.sin(elapsed * 9.0) * 42 : 0;
     state.rpm += (idleRpm - state.rpm) * Math.min(1, safeDt * 7.5);
@@ -119,17 +128,24 @@ export function stepDirtBike(
   const isThrottling = input.forward > 0.05;
   const isReversing = input.forward < -0.05;
   const isBraking = input.brake || (isReversing && state.speed > 0.6);
-  const isRevving = Boolean(input.rev) || isThrottling;
+  const isWheelieRequested = Boolean(input.wheelie) && !isBraking && !isReversing;
+  const isRevving = Boolean(input.rev) || isThrottling || isWheelieRequested;
 
   state.braking = isBraking;
   state.revving = isRevving;
-  state.throttle = isThrottling ? Math.min(1, input.forward * (input.boost ? 1.25 : 1.0)) : input.rev ? 0.82 : 0;
+  state.throttle = isThrottling
+    ? Math.min(1, input.forward * (input.boost ? 1.25 : 1.0))
+    : isWheelieRequested
+      ? 0.92
+      : input.rev
+        ? 0.82
+        : 0;
 
-  if (isThrottling || isRevving) {
+  if (isThrottling || isRevving || isWheelieRequested) {
     state.engineRunning = true;
   }
-  // Automatically fold kickstand up as soon as rider twists throttle or starts rolling
-  if (isThrottling || Math.abs(state.speed) > 0.25) {
+  // Automatically fold kickstand up as soon as rider twists throttle, pops a wheelie, or starts rolling
+  if (isThrottling || isWheelieRequested || Math.abs(state.speed) > 0.25) {
     state.kickstandDown = false;
   }
 
@@ -158,7 +174,15 @@ export function stepDirtBike(
     state.speed *= Math.exp(-8.2 * safeDt);
     if (Math.abs(state.speed) < 0.08) state.speed = 0;
   } else if (isThrottling) {
-    state.speed = Math.min(maxFwdSpeed, state.speed + input.forward * accelRate * safeDt);
+    const wheelieKick = isWheelieRequested && state.speed < 10 ? 1.18 : 1.0;
+    state.speed = Math.min(maxFwdSpeed, state.speed + input.forward * accelRate * wheelieKick * safeDt);
+  } else if (isWheelieRequested) {
+    // Classic 2-stroke clutch-kick pop: nudges forward briskly so popping a wheelie works even from standstill!
+    if (state.speed < 7.8) {
+      state.speed = Math.min(7.8, state.speed + 8.6 * safeDt);
+    } else {
+      state.speed *= Math.exp(-surf.drag * 0.95 * safeDt);
+    }
   } else if (isReversing) {
     if (state.speed > 0.6) {
       state.speed = Math.max(0, state.speed + input.forward * 19.5 * safeDt);
@@ -170,9 +194,10 @@ export function stepDirtBike(
     if (Math.abs(state.speed) < 0.06) state.speed = 0;
   }
 
-  // Heading update based on steering rake & rolling speed
+  // Heading update based on steering rake & rolling speed (gentle steering authority while balancing a wheelie)
+  const wheelieSteerScale = 1 - Math.min(0.45, state.wheelieAngle * 0.55);
   const turnEffectiveness =
-    Math.min(1, Math.abs(state.speed) / 2.8) * (1 - Math.min(0.42, Math.abs(state.speed) / 36));
+    Math.min(1, Math.abs(state.speed) / 2.8) * (1 - Math.min(0.42, Math.abs(state.speed) / 36)) * wheelieSteerScale;
   const dirSign = state.speed >= -0.05 ? 1 : -1;
   state.heading += state.steerAngle * 2.85 * turnEffectiveness * dirSign * safeDt;
 
@@ -219,20 +244,39 @@ export function stepDirtBike(
   state.wheelSpin += (state.speed * safeDt) / 0.32;
   state.speedKmh = Math.round(Math.abs(state.speed) * 3.6);
 
-  // 49cc 2-stroke RPM curve (1,850 idle -> 8,900 powerband scream)
+  // Wheelie balance dynamics: smoothly pitch front wheel skyward around rear axle, with crisp fork touchdown thump!
+  const prevWheelie = state.wheelieAngle;
+  if (isWheelieRequested) {
+    const baseTarget = input.boost ? 0.80 : 0.72; // ~41..46 degrees dramatic motocross wheelie
+    const balanceSway = Math.sin(elapsed * 5.2) * 0.036 + Math.cos(elapsed * 2.9) * 0.018;
+    const targetWheelie = Math.max(0.2, Math.min(0.84, baseTarget + balanceSway));
+    state.wheelieAngle += (targetWheelie - state.wheelieAngle) * Math.min(1, safeDt * 6.8);
+  } else {
+    const dropRate = isBraking ? 4.4 : 2.9;
+    state.wheelieAngle = Math.max(0, state.wheelieAngle - dropRate * safeDt);
+    if (prevWheelie > 0.14 && state.wheelieAngle <= 0.02) {
+      // Front tire touchdown compression thump
+      state.forkCompression = Math.min(1, state.forkCompression + 0.34);
+    }
+  }
+  state.wheelieDeg = Math.round((state.wheelieAngle * 180) / Math.PI);
+  state.wheelieActive = state.wheelieAngle > 0.08;
+
+  // 49cc 2-stroke RPM curve (1,850 idle -> 8,900 powerband scream, with extra wheelie surge!)
   if (!state.engineRunning) {
     state.rpm += (0 - state.rpm) * Math.min(1, safeDt * 8);
   } else {
     const speedRatio = Math.min(1, Math.abs(state.speed) / 22);
+    const wheelieRpmBonus = isWheelieRequested ? 1450 : 0;
     const targetRpm = isRevving
-      ? Math.min(8900, 4800 + speedRatio * 3900 + (input.boost ? 550 : 0) + Math.sin(elapsed * 26) * 140)
+      ? Math.min(8900, 4800 + speedRatio * 3900 + (input.boost ? 550 : 0) + wheelieRpmBonus + Math.sin(elapsed * 26) * 140)
       : 1850 + speedRatio * 3400 + Math.sin(elapsed * 11) * 55;
     state.rpm += (targetRpm - state.rpm) * Math.min(1, safeDt * 9.5);
   }
   state.rpm = Math.round(Math.max(0, Math.min(8900, state.rpm)));
 
   // Off-road dust & 2-stroke blue-white exhaust smoke intensity
-  state.dustIntensity = Math.min(1, (Math.abs(state.speed) / 16) * surf.dustFactor);
+  state.dustIntensity = Math.min(1, (Math.abs(state.speed) / 16) * surf.dustFactor + (state.wheelieActive ? 0.25 : 0));
   state.exhaustIntensity = state.engineRunning
     ? Math.min(1, 0.22 + (state.rpm / 8900) * 0.78)
     : 0;

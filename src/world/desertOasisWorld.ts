@@ -19,6 +19,7 @@ import {
 } from '../game/desertOasis';
 import { groundHeightAt, WATER_LEVEL, type AabbCollider } from '../game/terrain';
 import type { InteractableItem } from '../game/types';
+import { createBiomeWildlifeWorld3D } from './biomeWildlife3D';
 
 export interface DesertOasisWorldSystem {
   group: THREE.Group;
@@ -1044,6 +1045,11 @@ export function createDesertOasisWorld(scene: THREE.Scene): DesertOasisWorldSyst
     }
   );
 
+  // Thar Golden Desert Wildlife & Saguaro Cactus Dunes (Camel Caravan, Spiny-Tailed Lizard, Fennec Sand Fox, Chinkara Gazelle — 0 snakes!)
+  const desertWildlife = createBiomeWildlifeWorld3D('desert');
+  group.add(desertWildlife.root);
+  disposables.push(desertWildlife);
+
   scene.add(group);
 
   return {
@@ -1056,6 +1062,7 @@ export function createDesertOasisWorld(scene: THREE.Scene): DesertOasisWorldSyst
       campfireEmberHalo.visible = lit;
     },
     update(elapsed: number, dt: number, lanternStrength: number, playerX: number, playerZ: number) {
+      desertWildlife.update(elapsed);
       // Animate floating Golden Solar Relic inside the Secret Chamber
       relicGroup.position.y = chamberFloorRelY + 2.35 + Math.sin(elapsed * 2.1) * 0.16;
       relicCore.rotation.y = elapsed * 1.1;

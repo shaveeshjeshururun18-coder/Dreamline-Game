@@ -8,7 +8,7 @@ import {
   WORLD_PLAYABLE_RADIUS,
 } from './terrain';
 import { getWeatherProfile } from './extremeWeather';
-import { computeOceanWeatherParams, evaluateGerstnerOceanCPU } from './gerstnerOcean';
+import { computeBlendedOceanParamsAt, evaluateGerstnerOceanCPU } from './gerstnerOcean';
 import { computeLookToFlyVerticalRate } from './hoverGlider';
 import type { WeatherType } from './types';
 
@@ -231,7 +231,7 @@ export function sampleWaterWaveHeight(
 ): { y: number; slopeX: number; slopeZ: number; roughness: number } {
   const ocean = isOceanAt(x, z);
   if (ocean) {
-    const oceanParams = computeOceanWeatherParams(weather, 'bengal');
+    const oceanParams = computeBlendedOceanParamsAt(x, z, weather);
     const relBedH = groundHeightAt(x, z) - WATER_LEVEL;
     const sample = evaluateGerstnerOceanCPU(x, z, elapsed, oceanParams, relBedH);
     const invNy = 1 / Math.max(0.25, sample.ny);

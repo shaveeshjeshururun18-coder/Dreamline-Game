@@ -8,6 +8,18 @@ import {
 } from '../game/trainPassengers';
 import { createTrainSteamPool, stepTrainSteamPool } from '../game/trainSteam';
 
+export interface UndergroundTrainPose {
+  leadX: number;
+  leadY: number;
+  leadZ: number;
+  leadHeading: number;
+  rearX: number;
+  rearY: number;
+  rearZ: number;
+  rearHeading: number;
+  speedMps: number;
+}
+
 export interface PassengerTrainRig {
   group: THREE.Group;
   leadCar: THREE.Group;
@@ -35,7 +47,8 @@ export interface PassengerTrainRig {
     skyTintHex?: number,
     pixelRatio?: number,
     isSteamVisible?: boolean,
-    nightDarkness?: number
+    nightDarkness?: number,
+    undergroundOverride?: UndergroundTrainPose | null
   ) => void;
   dispose: () => void;
 }
@@ -908,17 +921,39 @@ export function createPassengerTrain(
     skyTintHex = 0xffd9c0,
     pixelRatio = 1,
     isSteamVisible = true,
-    nightDarkness = 0
+    nightDarkness = 0,
+    undergroundOverride: UndergroundTrainPose | null = null
   ) => {
     const sLead = sampleRailway(state.t);
-    leadCar.position.set(sLead.x, sLead.y + 0.08, sLead.z);
-    leadCar.rotation.order = 'YXZ';
-    leadCar.rotation.set(-sLead.pitch, sLead.angle, 0);
-
     const sRear = sampleRailway(wrapT(state.t - carSpacingT));
-    rearCar.position.set(sRear.x, sRear.y + 0.08, sRear.z);
-    rearCar.rotation.order = 'YXZ';
-    rearCar.rotation.set(-sRear.pitch, sRear.angle, 0);
+
+    let leadAngle = sLead.angle;
+    if (undergroundOverride) {
+      leadCar.position.set(
+        undergroundOverride.leadX,
+        undergroundOverride.leadY + 0.08,
+        undergroundOverride.leadZ
+      );
+      leadCar.rotation.order = 'YXZ';
+      leadCar.rotation.set(0, undergroundOverride.leadHeading, 0);
+      leadAngle = undergroundOverride.leadHeading;
+
+      rearCar.position.set(
+        undergroundOverride.rearX,
+        undergroundOverride.rearY + 0.08,
+        undergroundOverride.rearZ
+      );
+      rearCar.rotation.order = 'YXZ';
+      rearCar.rotation.set(0, undergroundOverride.rearHeading, 0);
+    } else {
+      leadCar.position.set(sLead.x, sLead.y + 0.08, sLead.z);
+      leadCar.rotation.order = 'YXZ';
+      leadCar.rotation.set(-sLead.pitch, sLead.angle, 0);
+
+      rearCar.position.set(sRear.x, sRear.y + 0.08, sRear.z);
+      rearCar.rotation.order = 'YXZ';
+      rearCar.rotation.set(-sRear.pitch, sRear.angle, 0);
+    }
 
     const slideDist = state.doorOpen * 0.62;
     for (let i = 0; i < slidingDoors.length; i++) {
@@ -926,7 +961,9 @@ export function createPassengerTrain(
       d.mesh.position.z = d.baseZ + d.dir * slideDist;
     }
 
-    const linearSpeed = state.speed * RAILWAY_TOTAL_LENGTH;
+    const linearSpeed = undergroundOverride
+      ? undergroundOverride.speedMps
+      : state.speed * RAILWAY_TOTAL_LENGTH;
     const wheelSpin = (linearSpeed / 0.38) * dt;
     for (let i = 0; i < wheels.length; i++) {
       wheels[i].rotation.x += wheelSpin;
@@ -937,8 +974,8 @@ export function createPassengerTrain(
     if (isSteamVisible) {
       leadCar.updateMatrixWorld();
       _worldExhaust.copy(_localExhaust).applyMatrix4(leadCar.matrixWorld);
-      const trainVx = Math.sin(sLead.angle) * linearSpeed;
-      const trainVz = Math.cos(sLead.angle) * linearSpeed;
+      const trainVx = Math.sin(leadAngle) * linearSpeed;
+      const trainVz = Math.cos(leadAngle) * linearSpeed;
 
       // Warm-start when gameplay begins (dt > 0) or pulse condensation immediately when temperature shifts sharply
       const tempShifted = Math.abs(temperatureC - lastSteamTempC) >= 5.0;
@@ -1112,8 +1149,11 @@ export function createPassengerTrain(
       }
     }
 
-    // Train brightness & interior/headlight illumination turn ON only at dark dusk/night OR inside Underground Metro Subway Tunnel!
-    const inSubwayTunnel = sLead.gradeType === 'subway_tunnel' || sRear.gradeType === 'subway_tunnel';
+    // Train brightness & interior/headlight illumination turn ON at dusk/night OR inside Underground Subway / Underground Path!
+    const inSubwayTunnel =
+      Boolean(undergroundOverride) ||
+      sLead.gradeType === 'subway_tunnel' ||
+      sRear.gradeType === 'subway_tunnel';
     const nightBoost = Math.max(inSubwayTunnel ? 0.92 : 0, Math.max(0, Math.min(1, nightDarkness)));
     const duskRamp = Math.max(0, Math.min(1, (lanternStrength - 0.62) / 0.38));
     const nightTrainLight = Math.max(nightBoost, duskRamp * 0.72);

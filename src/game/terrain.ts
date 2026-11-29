@@ -9,9 +9,11 @@ import {
   DINOSAUR_RIVER_START_LZ,
   DINOSAUR_STATION_APPROX,
   dinoCrystalLakeNormDist,
+  dinosaurNorthWaterBridgeHeightAt,
   getDinosaurRiverBridgeDeckY,
   isInsideDinosaurIslandLand,
   isOnDinosaurMarinaPier,
+  isOnDinosaurNorthWaterBridge,
   isOnDinosaurRiverBridge,
   ssjRiverHalfWidth,
   ssjRiverLocalX,
@@ -80,6 +82,23 @@ import {
   isOnSnowmanIslandPier,
   isOnSubmarinePier,
 } from './oceanWorldSystems';
+import {
+  ADVENTURE_BRIDGE_EAST_ATOLL,
+  ADVENTURE_BRIDGE_MID_X,
+  ADVENTURE_BRIDGE_SUMMIT_SPAWN,
+  ADVENTURE_BRIDGE_Z,
+  getAdventureBridgeFloorHeight,
+  isOnAdventureBridgeEastAtoll,
+} from './adventureSkyBridge';
+import {
+  CLASSIC_PARK_CENTER,
+  CLASSIC_PARK_ISLAND_RADIUS,
+  CLASSIC_PARK_SPAWN,
+  applyClassicParkTerrainHeight,
+  classicParkBridgeHeightAt,
+  isInsideClassicParkIsland,
+  isOnClassicParkBridge,
+} from './classicParkRailway';
 
 export interface Vec2 {
   x: number;
@@ -185,11 +204,22 @@ export const LOCATIONS: LocationInfo[] = [
     teleportZ: 59.0,
   },
   {
+    id: 'sky_adventure_bridge',
+    regionId: 'coastal',
+    name: 'Grand Sky Adventure Bridge',
+    jpName: 'வானுயர சாகசப் பாலம்',
+    subtitle: 'Colossal 412m-long, 36.5m-high glass-walk suspension bridge soaring over Blossom Valley, Kadalkarai Coast & all 3 Oceans',
+    x: ADVENTURE_BRIDGE_MID_X,
+    z: ADVENTURE_BRIDGE_Z,
+    teleportX: ADVENTURE_BRIDGE_SUMMIT_SPAWN.x,
+    teleportZ: ADVENTURE_BRIDGE_SUMMIT_SPAWN.z,
+  },
+  {
     id: 'dinosaur_island',
     regionId: 'coastal',
     name: 'Jurassic Park · Dinosaur Island',
     jpName: 'ஜுராசிக் பார்க் தீவு',
-    subtitle: 'Grand Jurassic Park jungle island — bigger auto-opening 360° perimeter gates, Triangle Explorer Track showcasing 6 distinct places, automated day/night sky roof doors, Crystal Lake, flowing river & 18 dinosaurs',
+    subtitle: 'Expanded 75-Species Dinosaur & Wildlife Sanctuary (26 Dinosaurs · 36 Wildlife · 13 Ocean & Water Dinos), live procedural predator/herbivore waves, Crystal Lake & Triangle Explorer Track',
     x: DINOSAUR_ISLAND_CENTER.x,
     z: DINOSAUR_ISLAND_CENTER.z,
     teleportX: DINOSAUR_EXPLORER_SPAWN.x,
@@ -238,6 +268,17 @@ export const LOCATIONS: LocationInfo[] = [
     z: SNOWMAN_ISLAND_CENTER.z,
     teleportX: SNOWMAN_ISLAND_SPAWN.x,
     teleportZ: SNOWMAN_ISLAND_SPAWN.z,
+  },
+  {
+    id: 'classic_park_railway',
+    regionId: 'coastal',
+    name: 'Classic Park Railways',
+    jpName: 'கிளாசிக் பார்க் ரயில்வே',
+    subtitle: 'Heritage vintage steam railway loop, red-iron river bridge, walkable ocean bridge & gazebo, flowing park river, 10 little cottages & dainty park trees',
+    x: CLASSIC_PARK_CENTER.x,
+    z: CLASSIC_PARK_CENTER.z,
+    teleportX: CLASSIC_PARK_SPAWN.x,
+    teleportZ: CLASSIC_PARK_SPAWN.z,
   },
   {
     id: 'snow_mountains',
@@ -394,6 +435,17 @@ export const LOCATIONS: LocationInfo[] = [
     teleportZ: -131,
   },
   {
+    id: 'hero_statues_plaza',
+    regionId: 'airport',
+    name: 'Iron Man & Steve Harrington Statues',
+    jpName: 'அயர்ன் மேன் & ஸ்டீவ் சிலைகள்',
+    subtitle: 'Monumental Half-Body Iron Man & Steve Harrington Hero Statues Plaza at (277, -279)',
+    x: 277,
+    z: -279,
+    teleportX: 277,
+    teleportZ: -268,
+  },
+  {
     id: 'underground_metro',
     regionId: 'sakura',
     name: 'Central Underground Metro',
@@ -438,11 +490,21 @@ export const SCENIC_SPOTS: ScenicSpot[] = [
     radius: 18,
   },
   {
+    id: 'spot_sky_adventure_bridge',
+    regionId: 'coastal',
+    name: 'Grand Sky Adventure Bridge Summit',
+    jpName: 'வானுயர சாகசப் பாலம்',
+    description: 'Walk or drive 36.5m above the 3-Ocean Convergence across the crystal glass skywalk and cantilevered lookout balconies.',
+    x: ADVENTURE_BRIDGE_MID_X,
+    z: ADVENTURE_BRIDGE_Z,
+    radius: 36,
+  },
+  {
     id: 'spot_dinosaur_island',
     regionId: 'coastal',
     name: 'SSJ Dinosaur Island Sanctuary',
     jpName: 'டைனோசர் தீவு',
-    description: 'Walk through the Grand SSJ Dinosaur Island Arch to explore the Skeleton Museum, Resort Pool, flowing waterfall river, and 18 prehistoric dinosaurs.',
+    description: 'Explore all 75 living dinosaurs, land wildlife, and ocean & water dinosaurs across Crystal Lake, the South Marina Cove, and 8 active procedural-wave clearings.',
     x: DINOSAUR_ISLAND_CENTER.x,
     z: DINOSAUR_ISLAND_CENTER.z,
     radius: 56,
@@ -456,6 +518,16 @@ export const SCENIC_SPOTS: ScenicSpot[] = [
     x: EXHIBITION_ISLAND_CENTER.x,
     z: EXHIBITION_ISLAND_CENTER.z,
     radius: 42,
+  },
+  {
+    id: 'spot_classic_park_railway',
+    regionId: 'coastal',
+    name: 'Classic Park Heritage Railway & River',
+    jpName: 'கிளாசிக் பார்க் ரயில்வே',
+    description: 'Ride the vintage steam train over the red-iron river arch bridge and ocean trestle, stroll the flowing river footbridges & ocean gazebo pier, and wander past little cottages and ornamental trees.',
+    x: CLASSIC_PARK_CENTER.x,
+    z: CLASSIC_PARK_CENTER.z,
+    radius: 48,
   },
   {
     id: 'spot_snow_lake',
@@ -602,6 +674,8 @@ export function isOceanAt(x: number, z: number): boolean {
   if (isInsideExhibitionIsland(x, z, 1.5)) return false;
   if (isInsideOceanHeroTowerLand(x, z, 1.2)) return false;
   if (isInsideSnowmanIsland(x, z, 1.0)) return false;
+  if (isInsideClassicParkIsland(x, z, 0.8)) return false;
+  if (isOnAdventureBridgeEastAtoll(x, z, 0.8)) return false;
   return x > oceanShoreX(z) && z > 2;
 }
 
@@ -776,13 +850,29 @@ export function groundHeightAt(x: number, z: number): number {
       // Smooth sandy beach slope from 0.35m down to -2.6m shallow shelf
       const tBeach = smoothstep(shoreX - 18, shoreX + 10, x);
       coastH = 0.35 * (1 - tBeach) + -2.6 * tBeach;
-      // Continental shelf drop-off into rich deep ocean seabed (-16.2m..-19.2m) for submarine & diving!
+      // Continental shelf drop-off into 3 distinct climate-specific ocean basins:
+      // 1) Vibrant Coral Reef shelf (-8.5m..-13.2m sunlit floor near Kadalkarai Coast)
+      // 2) Mysterious Deep-Sea Abyssal Trench (-22.5m..-24.5m eastern & southern chasm)
+      // 3) Harsh Arctic Ice Sea glacial seabed (-11.5m..-15.8m northern polar waters)
       if (x > shoreX + 6) {
         const tDrop = smoothstep(shoreX + 6, shoreX + 44, x);
         const reefUndulation =
           Math.sin(x * 0.065 + z * 0.05) * 1.15 +
           Math.cos(x * 0.13 - z * 0.095) * 0.65;
-        const deepFloor = -16.8 + reefUndulation;
+        let deepFloor = -13.2 + reefUndulation;
+
+        // Carve the Deep-Sea Abyssal Trench around (294, 232) and Leviathan Trench (214, 118)
+        const dMainTrench = Math.hypot((x - 294) * 0.9, (z - 232) * 0.85);
+        const mainTrenchFactor = 1 - smoothstep(18, 76, dMainTrench);
+        const dLeviathan = Math.hypot(x - 214, z - 118);
+        const leviathanFactor = 1 - smoothstep(16, 52, dLeviathan);
+        const trenchFactor = Math.max(mainTrenchFactor, leviathanFactor * 0.82);
+        deepFloor = deepFloor * (1 - trenchFactor) + (-23.8 + reefUndulation * 0.65) * trenchFactor;
+
+        // Glacial seafloor trough across the northern Arctic Ice Sea (z < 88)
+        const arcticFactor = smoothstep(105, 45, z) * smoothstep(135, 195, x);
+        deepFloor = deepFloor * (1 - arcticFactor * 0.55) + (-15.2 + reefUndulation * 0.8) * (arcticFactor * 0.55);
+
         coastH = coastH * (1 - tDrop) + deepFloor * tDrop;
       }
     }
@@ -821,6 +911,18 @@ export function groundHeightAt(x: number, z: number): number {
     if (Math.abs(lx) < 20 && lz > 96 && lz < 224) {
       const aveFlat = 1 - smoothstep(10, 20, Math.abs(lx));
       targetIslandH = targetIslandH * (1 - aveFlat * 0.85) + 1.96 * (aveFlat * 0.85);
+    }
+
+    // Mirror exact same grand flat plaza & welcoming avenue at the North Grand Water Gate (backside)!
+    const dNorthGatePlaza = Math.hypot(lx, lz + 216);
+    if (dNorthGatePlaza < 42) {
+      const nGateFlat = 1 - smoothstep(22, 42, dNorthGatePlaza);
+      targetIslandH = targetIslandH * (1 - nGateFlat) + 1.92 * nGateFlat;
+    }
+
+    if (Math.abs(lx) < 20 && lz < -84 && lz > -226) {
+      const nAveFlat = 1 - smoothstep(10, 20, Math.abs(lx));
+      targetIslandH = targetIslandH * (1 - nAveFlat * 0.85) + 1.96 * (nAveFlat * 0.85);
     }
 
     const dRotunda = Math.hypot(lx, lz - 112);
@@ -941,6 +1043,9 @@ export function groundHeightAt(x: number, z: number): number {
     h = h * (1 - snowMask) + snowTargetH * snowMask;
   }
 
+  // Classic Park Railways coastal island with mossy spring waterfall & flowing park river into the ocean at (220, 445)
+  h = applyClassicParkTerrainHeight(x, z, h);
+
   // Thar Golden Desert Oasis & Pyramid Ruins rolling dunes & oasis basin (western expanse x < -132, z > 10)
   // Applied BEFORE railway grading so the desert railway track cuts a smooth, level corridor through the dunes!
   h = applyDesertTerrainHeight(x, z, h);
@@ -1044,6 +1149,12 @@ export function walkableHeightAt(x: number, z: number): number {
     return Math.max(base, DINOSAUR_MARINA_PIER_BOUNDS.deckY);
   }
 
+  // Grand Backside Ocean Water Bridge extending North from the North Grand Water Gate!
+  const northWaterBridgeY = dinosaurNorthWaterBridgeHeightAt(x, z);
+  if (northWaterBridgeY !== null) {
+    return Math.max(base, northWaterBridgeY);
+  }
+
   // 4 Walkable Timber Suspension Bridges spanning the 1 KM Dinosaur Island Flowing River!
   const dinoBridgeY = getDinosaurRiverBridgeDeckY(x, z);
   if (dinoBridgeY !== null) {
@@ -1099,6 +1210,17 @@ export function walkableHeightAt(x: number, z: number): number {
   // Snowman Island Jet Ski Rescue Pier
   if (isOnSnowmanIslandPier(x, z)) {
     return Math.max(base, SNOWMAN_ISLAND_PIER_BOUNDS.deckY);
+  }
+
+  // Grand Sky Adventure Bridge East Ocean Sky-Atoll Landing Terrace
+  if (isOnAdventureBridgeEastAtoll(x, z, 0.2)) {
+    return Math.max(base, ADVENTURE_BRIDGE_EAST_ATOLL.deckY);
+  }
+
+  // Classic Park Railways walkable arched river footbridges, Ocean Bridge & Lookout Gazebo, and Station Platform
+  const classicParkBridgeY = classicParkBridgeHeightAt(x, z);
+  if (classicParkBridgeY !== null) {
+    return Math.max(base, classicParkBridgeY);
   }
 
   // Thar Desert Emerald Oasis Wooden Jetty
@@ -1209,6 +1331,11 @@ export function walkableHeightWithFloor(x: number, z: number, currentY: number):
     return airportY;
   }
 
+  const skyBridgeY = getAdventureBridgeFloorHeight(x, z, currentY);
+  if (skyBridgeY !== null) {
+    return Math.max(walkableHeightAt(x, z), skyBridgeY);
+  }
+
   return walkableHeightAt(x, z);
 }
 
@@ -1226,7 +1353,10 @@ export function isWaterAt(x: number, z: number): boolean {
   if (isOnOceanHeroTowerPier(x, z) || isInsideOceanHeroTowerLand(x, z, 0.4)) return false;
   if (isOnSnowmanIslandPier(x, z) || isInsideSnowmanIsland(x, z, -0.5)) return false;
   if (isOnDinosaurMarinaPier(x, z)) return false;
+  if (isOnDinosaurNorthWaterBridge(x, z)) return false;
   if (isOnDinosaurRiverBridge(x, z)) return false;
+  if (isOnClassicParkBridge(x, z)) return false;
+  if (isOnAdventureBridgeEastAtoll(x, z, 0.2)) return false;
   return groundHeightAt(x, z) < WATER_LEVEL - 0.16;
 }
 
@@ -1242,10 +1372,19 @@ export function getLocationAt(x: number, z: number): LocationInfo {
   if (
     Math.hypot(x - DINOSAUR_ISLAND_CENTER.x, z - DINOSAUR_ISLAND_CENTER.z) <=
       DINOSAUR_ISLAND_LAND_RADIUS + 10 ||
-    isOnDinosaurMarinaPier(x, z)
+    isOnDinosaurMarinaPier(x, z) ||
+    isOnDinosaurNorthWaterBridge(x, z)
   ) {
     const dinoLoc = LOCATIONS.find((l) => l.id === 'dinosaur_island');
     if (dinoLoc) return dinoLoc;
+  }
+  if (
+    Math.hypot(x - CLASSIC_PARK_CENTER.x, z - CLASSIC_PARK_CENTER.z) <=
+      CLASSIC_PARK_ISLAND_RADIUS + 14 ||
+    isOnClassicParkBridge(x, z)
+  ) {
+    const cpLoc = LOCATIONS.find((l) => l.id === 'classic_park_railway');
+    if (cpLoc) return cpLoc;
   }
   let best = LOCATIONS[0];
   let bestDist = Infinity;

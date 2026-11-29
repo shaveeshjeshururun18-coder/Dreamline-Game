@@ -88,49 +88,49 @@ export function resolveGraphicsProfile(params: {
   if (quality === 'high') {
     const targetDpr = isSoftwareGl
       ? 1.0
-      : Math.max(0.95, Math.min(safeDpr, 1.75) * safeRes * safeDyn);
+      : Math.max(0.85, Math.min(safeDpr, 1.35) * safeRes * safeDyn);
     return {
       quality,
       pixelRatio: targetDpr,
-      minDynamicDpr: 0.88,
+      minDynamicDpr: 0.72,
       shadowsEnabled: !isSoftwareGl,
       shadowMapSize: 1536,
-      shadowFrustumHalf: 40,
-      shadowUpdateInterval: 2,
+      shadowFrustumHalf: 38,
+      shadowUpdateInterval: 3,
       softShadows: true,
       bloomEnabled: !isSoftwareGl,
       bloomBaseStrength: 0.03,
       bloomNightStrength: 0.12,
       bloomThreshold: 1.30,
       bloomRadius: 0.36,
-      msaaSamples: 4,
-      maxAnisotropy: 16,
+      msaaSamples: 2,
+      maxAnisotropy: 8,
       envIntensityBoost: 0.25,
       rimLightIntensity: 0.08,
       toneMappingExposureBase: 0.80,
     };
   }
 
-  // Ultra quality: Full Retina 2.0x DPR, 2048px PCFSoftShadowMap every frame, MSAA 4x + Subtle Night Bloom, 16x Anisotropy
+  // Ultra quality: Crisp 1.5x max DPR, 2048px PCFSoftShadowMap refreshed every 2nd frame, Subtle Night Bloom
   const targetDpr = isSoftwareGl
     ? 1.0
-    : Math.max(1.0, Math.min(safeDpr, 2.0) * safeRes * safeDyn);
+    : Math.max(0.95, Math.min(safeDpr, 1.5) * safeRes * safeDyn);
   return {
     quality: 'ultra',
     pixelRatio: targetDpr,
-    minDynamicDpr: 0.94,
+    minDynamicDpr: 0.75,
     shadowsEnabled: !isSoftwareGl,
     shadowMapSize: 2048,
-    shadowFrustumHalf: 42,
-    shadowUpdateInterval: 1,
+    shadowFrustumHalf: 40,
+    shadowUpdateInterval: 2,
     softShadows: true,
     bloomEnabled: !isSoftwareGl,
     bloomBaseStrength: 0.04,
     bloomNightStrength: 0.15,
     bloomThreshold: 1.28,
     bloomRadius: 0.38,
-    msaaSamples: 4,
-    maxAnisotropy: 16,
+    msaaSamples: 2,
+    maxAnisotropy: 8,
     envIntensityBoost: 0.26,
     rimLightIntensity: 0.10,
     toneMappingExposureBase: 0.81,

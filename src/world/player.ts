@@ -25,6 +25,7 @@ export interface PlayerRig {
     visible: boolean;
     lanternStrength: number;
     holdingLantern?: boolean;
+    wheelieAngle?: number;
     elapsed: number;
     dt: number;
   }) => { footstepTriggered: boolean; skatePushTriggered: boolean };
@@ -543,6 +544,7 @@ export function createPlayerCharacter(
     visible: boolean;
     lanternStrength: number;
     holdingLantern?: boolean;
+    wheelieAngle?: number;
     elapsed: number;
     dt: number;
   }) => {
@@ -606,6 +608,21 @@ export function createPlayerCharacter(
           : 0;
     smoothLean += (targetLean - smoothLean) * (1 - Math.exp(-11 * params.dt));
     leanRoot.rotation.z = smoothLean;
+
+    // Rear-wheel pivot wheelie for Commuter Bicycle (lifts front tire + basket + rider cleanly skyward!)
+    const bikeWheelie = onBike ? Math.max(0, Math.min(0.75, params.wheelieAngle ?? 0)) : 0;
+    if (bikeWheelie > 0.002) {
+      const rx = -bikeWheelie;
+      const pY = 0.34;
+      const pZ = -0.56;
+      const c = Math.cos(rx);
+      const s = Math.sin(rx);
+      leanRoot.rotation.x = rx;
+      leanRoot.position.set(0, pY - (pY * c - pZ * s), pZ - (pY * s + pZ * c));
+    } else {
+      leanRoot.rotation.x = 0;
+      leanRoot.position.set(0, 0, 0);
+    }
 
     let footstepTriggered = false;
     let skatePushTriggered = false;
@@ -699,11 +716,11 @@ export function createPlayerCharacter(
 
       bodyRoot.position.set(0, 0.25 + Math.abs(Math.sin(pedalPhase)) * 0.015, -0.26);
       bodyRoot.rotation.set(0, 0, 0);
-      torsoPivot.rotation.set(0.32, 0, 0);
+      torsoPivot.rotation.set(0.32 - bikeWheelie * 0.42, 0, 0);
 
-      // Arms reaching forward onto swept handlebars
-      leftArmPivot.rotation.set(-1.12, 0, -0.1);
-      rightArmPivot.rotation.set(-1.12, 0, 0.1);
+      // Arms reaching forward onto swept handlebars (pulling back heroically on a wheelie!)
+      leftArmPivot.rotation.set(-1.12 + bikeWheelie * 0.22, 0, -0.1);
+      rightArmPivot.rotation.set(-1.12 + bikeWheelie * 0.22, 0, 0.1);
 
       // Legs pumping alternately with pedal crank
       const leftPedal = -0.68 + Math.sin(pedalPhase) * 0.42;
@@ -711,7 +728,7 @@ export function createPlayerCharacter(
       leftLegPivot.rotation.set(leftPedal, 0, 0.08);
       rightLegPivot.rotation.set(rightPedal, 0, -0.08);
 
-      headPivot.rotation.set(-0.22, THREE.MathUtils.clamp(params.turnRate * 0.12, -0.28, 0.28), 0);
+      headPivot.rotation.set(-0.22 + bikeWheelie * 0.34, THREE.MathUtils.clamp(params.turnRate * 0.12, -0.28, 0.28), 0);
       return { footstepTriggered: false, skatePushTriggered: false };
     }
 

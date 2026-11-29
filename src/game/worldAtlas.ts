@@ -67,6 +67,12 @@ import {
   isOceanAt,
   lakeNormDist,
 } from './terrain';
+import {
+  ADVENTURE_BRIDGE_MID_X,
+  ADVENTURE_BRIDGE_SUMMIT_SPAWN,
+  ADVENTURE_BRIDGE_Z,
+} from './adventureSkyBridge';
+import { sampleOceanBasinWeights } from './gerstnerOcean';
 
 export const ATLAS_BOUNDS = {
   minX: -340,
@@ -358,6 +364,23 @@ export const ATLAS_PINS: readonly AtlasPin[] = [
     labelDy: 16,
     accent: '#FBBF24',
     testId: 'map-exhibition-island',
+  },
+  {
+    id: 'sky_adventure_bridge',
+    name: 'Grand Sky Bridge',
+    subtitle: 'வானுயர சாகசப் பாலம்',
+    regionLabel: '3-Ocean Sky Span',
+    description: '412m-long, 36.5m-high glass-walk suspension adventure bridge spanning across Bay of Bengal, North Atlantic & Pacific Ocean.',
+    category: 'landmark',
+    x: ADVENTURE_BRIDGE_MID_X,
+    z: ADVENTURE_BRIDGE_Z,
+    teleportX: ADVENTURE_BRIDGE_SUMMIT_SPAWN.x,
+    teleportZ: ADVENTURE_BRIDGE_SUMMIT_SPAWN.z,
+    busReachable: false,
+    minLabelZoom: 1.0,
+    labelDy: -12,
+    accent: '#F97316',
+    testId: 'map-sky-adventure-bridge',
   },
   {
     id: 'snowman_island',
@@ -678,9 +701,19 @@ export function sampleAtlasPixelRGB(wx: number, wz: number): [number, number, nu
     const shelf = Math.min(1, dCoast / 185);
     const swell = Math.sin(wx * 0.022 + wz * 0.017) * 3.5;
     const ringBand = Math.abs((dCoast % 48) - 24) < 1.6 && dCoast < 190 ? 7 : 0;
-    const r = Math.round(40 * (1 - shelf) + 12 * shelf + ringBand * 0.4);
-    const g = Math.round(138 * (1 - shelf) + 50 * shelf + swell + ringBand);
-    const b = Math.round(168 * (1 - shelf) + 88 * shelf + swell + ringBand * 1.15);
+    const basinW = sampleOceanBasinWeights(wx, wz);
+    // Distinct cartographic palettes for the 3 oceans:
+    // Bay of Bengal (emerald-teal), North Atlantic (deep sapphire-navy), Pacific Reef (luminous cyan-azure)
+    const shallowR = 32 * basinW.bengal + 26 * basinW.atlantic + 24 * basinW.pacific;
+    const shallowG = 148 * basinW.bengal + 96 * basinW.atlantic + 162 * basinW.pacific;
+    const shallowB = 136 * basinW.bengal + 158 * basinW.atlantic + 198 * basinW.pacific;
+    const deepR = 10 * basinW.bengal + 8 * basinW.atlantic + 8 * basinW.pacific;
+    const deepG = 62 * basinW.bengal + 32 * basinW.atlantic + 66 * basinW.pacific;
+    const deepB = 68 * basinW.bengal + 86 * basinW.atlantic + 132 * basinW.pacific;
+
+    const r = Math.round(shallowR * (1 - shelf) + deepR * shelf + ringBand * 0.4);
+    const g = Math.round(shallowG * (1 - shelf) + deepG * shelf + swell + ringBand);
+    const b = Math.round(shallowB * (1 - shelf) + deepB * shelf + swell + ringBand * 1.15);
     return [
       Math.max(8, Math.min(255, r)),
       Math.max(24, Math.min(255, g)),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Anchor,
   ArrowDown,
@@ -10,6 +10,7 @@ import {
   Compass,
   Gauge,
   Home,
+  Keyboard,
   Lock,
   LockOpen,
   MapPin,
@@ -42,22 +43,49 @@ import {
   type HeroOutfitId,
 } from '../game/heroCharacters';
 import {
+  getCatalogueVehicleById,
   getCatalogueVehiclesByCategory,
   VEHICLE_CATALOGUE,
   type CatalogueCategory,
   type CatalogueVehicleEntry,
   type CatalogueVehicleId,
 } from '../game/vehicleCatalogue';
+import {
+  clearHotkeyForVehicle,
+  clearVehicleHotkey,
+  formatHotkeyLetter,
+  getHotkeyForVehicle,
+  normalizeHotkeyCode,
+  PRESET_VEHICLE_HOTKEYS,
+  QUICK_HOTKEY_CODES,
+  setVehicleHotkey,
+  SKY_TAXI_AIRCRAFT_OPTIONS,
+  type SkyTaxiCraftId,
+  type VehicleHotkeyMap,
+} from '../game/vehicleHotkeys';
+import {
+  UNDERGROUND_ROAD_PORTALS,
+  type UndergroundPortalId,
+} from '../game/undergroundRoad';
 import { getVehiclePreviewImage } from './vehiclePreviews';
 
 interface MobilePhoneModalProps {
   hud: HudSnapshot;
-  onCallBus: (destination: BusRideDestination) => void;
+  vehicleHotkeys: VehicleHotkeyMap;
+  onUpdateVehicleHotkeys: (next: VehicleHotkeyMap) => void;
+  onCallBus: (destination: BusRideDestination, vehicleId?: CatalogueVehicleId) => void;
   onCancelBus: () => void;
   onBoardDispatchedBus: () => void;
-  onCallSkyTaxi: (destination: SkyTaxiDestination) => void;
+  onCallSkyTaxi: (destination: SkyTaxiDestination, aircraftId?: SkyTaxiCraftId) => void;
   onCancelSkyTaxi: () => void;
   onBoardSkyTaxi: () => void;
+  onCallTrainToPlayer: () => void;
+  onJumpTrainSkyBridge: () => void;
+  onEnterUndergroundRoad: (
+    portalId?: UndergroundPortalId,
+    destinationPortalId?: UndergroundPortalId
+  ) => void;
+  onExitUndergroundRoad: () => void;
   onSpawnCatalogueVehicle: (vehicleId: CatalogueVehicleId, boardNow: boolean) => void;
   onSetNavigation: (target: NavigationTarget) => void;
   onOpenAiConductor: () => void;
@@ -73,6 +101,7 @@ interface MobilePhoneModalProps {
   onGoOutsideSuperheroHouse: () => void;
   onEnterHouseSecretVault: () => void;
   onExitHouseSecretVault: () => void;
+  onToggleDinosaurRoofDoor?: () => void;
   onClose: () => void;
 }
 
@@ -100,12 +129,18 @@ const CATEGORY_TABS: Array<{ id: CatalogueCategory; label: string }> = [
 
 export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
   hud,
+  vehicleHotkeys,
+  onUpdateVehicleHotkeys,
   onCallBus,
   onCancelBus,
   onBoardDispatchedBus,
   onCallSkyTaxi,
   onCancelSkyTaxi,
   onBoardSkyTaxi,
+  onCallTrainToPlayer,
+  onJumpTrainSkyBridge,
+  onEnterUndergroundRoad,
+  onExitUndergroundRoad,
   onSpawnCatalogueVehicle,
   onSetNavigation,
   onOpenAiConductor,
@@ -121,10 +156,51 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
   onGoOutsideSuperheroHouse,
   onEnterHouseSecretVault,
   onExitHouseSecretVault,
+  onToggleDinosaurRoofDoor,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'heroes' | 'catalogue' | 'bus' | 'sky_taxi'>('heroes');
   const [catalogueCategory, setCatalogueCategory] = useState<CatalogueCategory>('all');
+  const [capturingVehicleId, setCapturingVehicleId] = useState<CatalogueVehicleId | null>(null);
+  const [hotkeyError, setHotkeyError] = useState<string | null>(null);
+  const [selectedBusVehicleId, setSelectedBusVehicleId] = useState<CatalogueVehicleId>('rural_bus');
+  const [selectedSkyAircraftId, setSelectedSkyAircraftId] = useState<SkyTaxiCraftId>('sky_explorer');
+  const [skyTaxiShowAllVehicles, setSkyTaxiShowAllVehicles] = useState(false);
+
+  useEffect(() => {
+    if (!capturingVehicleId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCapturingVehicleId(null);
+        setHotkeyError(null);
+        return;
+      }
+      const norm = normalizeHotkeyCode(e.code || e.key);
+      if (!norm) {
+        setHotkeyError('Pick any letter A–Z (W/A/S/D are reserved for movement).');
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onUpdateVehicleHotkeys(setVehicleHotkey(vehicleHotkeys, norm, capturingVehicleId));
+      setCapturingVehicleId(null);
+      setHotkeyError(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [capturingVehicleId, vehicleHotkeys, onUpdateVehicleHotkeys]);
+
+  const activeHotkeyEntries = Object.entries(vehicleHotkeys).filter(
+    (pair): pair is [string, CatalogueVehicleId] => Boolean(pair[1])
+  );
+  const selectedBusVehicle = getCatalogueVehicleById(selectedBusVehicleId);
+  const selectedSkyLabel =
+    SKY_TAXI_AIRCRAFT_OPTIONS.find((o) => o.id === selectedSkyAircraftId)?.name ??
+    (selectedSkyAircraftId === 'dl787_airliner'
+      ? 'DL-787 Passenger Jet'
+      : getCatalogueVehicleById(selectedSkyAircraftId).name);
+
   const [selectedHeroId, setSelectedHeroId] = useState<HeroCharacterId>(
     hud.hero.activeHeroId ?? 'iron_man_classic'
   );
@@ -365,6 +441,57 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
             </div>
           </div>
 
+          {/* Direct 1-Tap Jurassic Park · Dinosaur Island Horizontal Sky Roof Door Remote (Never Auto-Closes at Night!) */}
+          <div
+            data-testid="mobile-dino-roof-door-card"
+            className="rounded-2xl p-3 bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-slate-900 border border-amber-300/45 shadow-lg space-y-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-200 truncate">
+                  Jurassic Park · Horizontal Sky Roof Door
+                </div>
+                <div className="text-xs font-bold text-white truncate">
+                  Never Auto-Closes at Night · Manual Mobile Control Only
+                </div>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                  hud.dinosaurIsland.roofDoorClosed
+                    ? 'bg-amber-400 text-slate-950 border-amber-200'
+                    : 'bg-emerald-400/25 text-emerald-200 border-emerald-300/45'
+                }`}
+              >
+                {hud.dinosaurIsland.roofDoorClosed ? 'Closed' : 'Open Sky'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              data-testid="mobile-dino-roof-door-toggle-btn"
+              onClick={() => {
+                onToggleDinosaurRoofDoor?.();
+              }}
+              className={`w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl font-bold text-[11px] cursor-pointer shadow-sm transition-colors ${
+                hud.dinosaurIsland.roofDoorClosed
+                  ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                  : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+              }`}
+            >
+              {hud.dinosaurIsland.roofDoorClosed ? (
+                <>
+                  <LockOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>Open Dinosaur Horizontal Door</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Close Dinosaur Horizontal Door</span>
+                </>
+              )}
+            </button>
+          </div>
+
           {/* ============================================================== */}
           {/* TAB 0: 1-TAP HERO ROSTER + CHARACTER SUIT VARIATIONS           */}
           {/* ============================================================== */}
@@ -563,8 +690,78 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                   </div>
                 </div>
                 <p className="text-[11px] text-slate-300 mt-1">
-                  Tap any car, bike, ship, boat, train, or aircraft below to summon it immediately.
+                  Tap any ride to summon it immediately — or assign custom letter hotkeys (K, B, or any letter A–Z)!
                 </p>
+              </div>
+
+              {/* Custom Spawn Hotkeys Bar (K, B, or Any Letter A-Z) */}
+              <div
+                data-testid="mobile-vehicle-hotkeys-bar"
+                className="rounded-xl p-2.5 bg-[#121c33] border border-cyan-300/30 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-cyan-200">
+                    <Keyboard className="w-3.5 h-3.5 text-cyan-300" />
+                    Custom Letter Hotkeys (K, B, A–Z)
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="mobile-hotkey-preset-btn"
+                      onClick={() => {
+                        onUpdateVehicleHotkeys({ ...PRESET_VEHICLE_HOTKEYS });
+                        setCapturingVehicleId(null);
+                        setHotkeyError(null);
+                      }}
+                      className="px-2 py-0.5 rounded bg-cyan-400/20 hover:bg-cyan-400/35 border border-cyan-300/40 text-[10px] font-semibold text-cyan-100 cursor-pointer"
+                    >
+                      K/B Preset
+                    </button>
+                    {activeHotkeyEntries.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="mobile-hotkey-clear-all-btn"
+                        onClick={() => {
+                          onUpdateVehicleHotkeys({});
+                          setCapturingVehicleId(null);
+                          setHotkeyError(null);
+                        }}
+                        className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-[10px] font-semibold text-rose-200 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {activeHotkeyEntries.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeHotkeyEntries.map(([code, vehId]) => {
+                      const veh = getCatalogueVehicleById(vehId);
+                      return (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => onUpdateVehicleHotkeys(clearVehicleHotkey(vehicleHotkeys, code))}
+                          title="Click to remove hotkey"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-300/45 text-[10px] font-semibold text-amber-100 cursor-pointer hover:bg-rose-500/25"
+                        >
+                          <span className="font-mono font-bold text-amber-300">
+                            [{formatHotkeyLetter(code)}]
+                          </span>
+                          <span className="truncate max-w-[115px]">{veh.name}</span>
+                          <X className="w-2.5 h-2.5 text-amber-200/80" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-slate-400">
+                    Click &ldquo;Set Key&rdquo; on any vehicle below to bind K, B, or any letter key (W/A/S/D reserved).
+                  </div>
+                )}
+                {hotkeyError && (
+                  <div className="text-[10px] font-semibold text-rose-300">{hotkeyError}</div>
+                )}
               </div>
 
               {/* Category Filter Row */}
@@ -640,6 +837,33 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {(() => {
+                          const boundCode = getHotkeyForVehicle(vehicleHotkeys, v.id);
+                          const isCapturing = capturingVehicleId === v.id;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHotkeyError(null);
+                                setCapturingVehicleId(isCapturing ? null : v.id);
+                              }}
+                              data-testid={`catalogue-hotkey-${v.id}`}
+                              className={`px-2 py-1.5 rounded-lg border text-[10px] font-bold cursor-pointer transition-colors ${
+                                isCapturing
+                                  ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                                  : boundCode
+                                    ? 'bg-cyan-500/25 text-cyan-100 border-cyan-300/60 hover:bg-cyan-500/40'
+                                    : 'bg-slate-900/65 text-slate-200 border-white/15 hover:bg-slate-800'
+                              }`}
+                            >
+                              {isCapturing
+                                ? 'Press A–Z...'
+                                : boundCode
+                                  ? `Key [${formatHotkeyLetter(boundCode)}]`
+                                  : 'Set Key'}
+                            </button>
+                          );
+                        })()}
                         {v.category !== 'bikes' && (
                           <button
                             type="button"
@@ -666,6 +890,40 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                         </button>
                       </div>
                     </div>
+                    {capturingVehicleId === v.id && (
+                      <div className="mt-2 pt-2 border-t border-cyan-300/25 flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] text-cyan-200 font-semibold mr-1">
+                          Press any letter or tap:
+                        </span>
+                        {QUICK_HOTKEY_CODES.map((qCode) => (
+                          <button
+                            key={qCode}
+                            type="button"
+                            data-testid={`catalogue-quickkey-${v.id}-${formatHotkeyLetter(qCode)}`}
+                            onClick={() => {
+                              onUpdateVehicleHotkeys(setVehicleHotkey(vehicleHotkeys, qCode, v.id));
+                              setCapturingVehicleId(null);
+                              setHotkeyError(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-cyan-400/20 hover:bg-cyan-400/40 border border-cyan-300/45 text-[10px] font-mono font-bold text-cyan-100 cursor-pointer"
+                          >
+                            {formatHotkeyLetter(qCode)}
+                          </button>
+                        ))}
+                        {getHotkeyForVehicle(vehicleHotkeys, v.id) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateVehicleHotkeys(clearHotkeyForVehicle(vehicleHotkeys, v.id));
+                              setCapturingVehicleId(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-rose-500/25 hover:bg-rose-500/40 border border-rose-300/45 text-[10px] font-semibold text-rose-100 cursor-pointer"
+                          >
+                            Unbind
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -787,6 +1045,97 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                 )}
               </div>
 
+              {/* Select ANY Vehicle for Bus Taxi OR Select ANY Aircraft/Vehicle for Sky Taxi */}
+              {activeTab === 'bus' ? (
+                <div className="space-y-1.5" data-testid="bus-taxi-vehicle-picker">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                      Choose Taxi Vehicle (Any Ride)
+                    </label>
+                    <span className="text-[10px] text-slate-400 truncate max-w-[165px]">
+                      {selectedBusVehicle.name}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
+                    {VEHICLE_CATALOGUE.map((veh) => {
+                      const active = selectedBusVehicleId === veh.id;
+                      return (
+                        <button
+                          key={veh.id}
+                          type="button"
+                          data-testid={`bus-taxi-vehicle-${veh.id}`}
+                          onClick={() => setSelectedBusVehicleId(veh.id)}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-emerald-400 text-slate-950 border-emerald-200 font-bold'
+                              : 'bg-[#131b2e] text-slate-200 border-white/10 hover:bg-[#1c2947]'
+                          }`}
+                        >
+                          {veh.id === 'rural_bus' ? 'Rural Bus (Auto Pickup)' : veh.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5" data-testid="sky-taxi-aircraft-picker">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                      Choose Aircraft / Vehicle
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="sky-taxi-all-vehicles-toggle"
+                      onClick={() => setSkyTaxiShowAllVehicles((prev) => !prev)}
+                      className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-300/40 text-[10px] font-semibold text-sky-100 cursor-pointer"
+                    >
+                      {skyTaxiShowAllVehicles ? 'Aircraft Only' : 'Show All Vehicles'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
+                    {SKY_TAXI_AIRCRAFT_OPTIONS.map((craft) => {
+                      const active = selectedSkyAircraftId === craft.id;
+                      return (
+                        <button
+                          key={craft.id}
+                          type="button"
+                          data-testid={`sky-taxi-craft-${craft.id}`}
+                          onClick={() => setSelectedSkyAircraftId(craft.id)}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-sky-400 text-slate-950 border-sky-200 font-bold'
+                              : 'bg-[#102034] text-slate-200 border-white/10 hover:bg-[#18304d]'
+                          }`}
+                        >
+                          {craft.name}
+                        </button>
+                      );
+                    })}
+                    {skyTaxiShowAllVehicles &&
+                      VEHICLE_CATALOGUE.filter(
+                        (v) => !SKY_TAXI_AIRCRAFT_OPTIONS.some((o) => o.id === v.id)
+                      ).map((veh) => {
+                        const active = selectedSkyAircraftId === veh.id;
+                        return (
+                          <button
+                            key={veh.id}
+                            type="button"
+                            data-testid={`sky-taxi-craft-${veh.id}`}
+                            onClick={() => setSelectedSkyAircraftId(veh.id)}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-sky-400 text-slate-950 border-sky-200 font-bold'
+                                : 'bg-[#131b2e] text-slate-200 border-white/10 hover:bg-[#1c2947]'
+                            }`}
+                          >
+                            {veh.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               {/* Destination Picker */}
               <div className="space-y-2">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -838,33 +1187,44 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        onCallBus(selectedDest);
+                        onCallBus(selectedDest, selectedBusVehicleId);
                         onClose();
                       }}
                       data-testid="mobile-call-bus-btn"
                       className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-xs cursor-pointer transition-colors"
                     >
-                      <PhoneCall className="w-3.5 h-3.5" />
-                      Call Bus Pickup
+                      <PhoneCall className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {selectedBusVehicleId === 'rural_bus'
+                          ? 'Call Bus Pickup'
+                          : `Dispatch ${selectedBusVehicle.name}`}
+                      </span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => {
-                        onCallSkyTaxi({
-                          id: selectedDest.id,
-                          label: selectedDest.label,
-                          tamilLabel: selectedDest.tamilLabel,
-                          x: selectedDest.x,
-                          z: selectedDest.z,
-                        });
+                        onCallSkyTaxi(
+                          {
+                            id: selectedDest.id,
+                            label: selectedDest.label,
+                            tamilLabel: selectedDest.tamilLabel,
+                            x: selectedDest.x,
+                            z: selectedDest.z,
+                          },
+                          selectedSkyAircraftId
+                        );
                         onClose();
                       }}
                       data-testid="mobile-call-sky-taxi-btn"
                       className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-semibold text-xs cursor-pointer transition-colors"
                     >
-                      <Plane className="w-3.5 h-3.5" />
-                      Call Sky Taxi
+                      <Plane className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        {selectedSkyAircraftId === 'sky_explorer'
+                          ? 'Call Sky Taxi'
+                          : `Launch ${selectedSkyLabel}`}
+                      </span>
                     </button>
                   )}
 
@@ -891,7 +1251,85 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
           )}
 
           {/* Quick World Teleports & Phone Apps */}
-          <div className="pt-2 border-t border-white/10 grid grid-cols-2 gap-2">
+          <div className="pt-2 border-t border-white/10 space-y-2">
+            {/* Direct Trackside Train Call + Grand Sky Adventure Bridge Train + Entirely Underground Highway */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="mobile-call-train-here-btn"
+                onClick={() => {
+                  onCallTrainToPlayer();
+                  onClose();
+                }}
+                className="flex items-center gap-2 p-2.5 rounded-xl bg-gradient-to-r from-amber-500/25 to-orange-500/20 hover:from-amber-500/35 hover:to-orange-500/30 border border-amber-300/50 text-left cursor-pointer"
+              >
+                <TrainFront className="w-4 h-4 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-amber-100 truncate">Call Train Here</div>
+                  <div className="text-[10px] text-amber-200/80 truncate">Stops Anywhere on Track</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                data-testid="mobile-train-sky-bridge-btn"
+                onClick={() => {
+                  onJumpTrainSkyBridge();
+                  onClose();
+                }}
+                className="flex items-center gap-2 p-2.5 rounded-xl bg-gradient-to-r from-rose-500/25 to-amber-500/20 hover:from-rose-500/35 hover:to-amber-500/30 border border-rose-300/50 text-left cursor-pointer"
+              >
+                <TrainFront className="w-4 h-4 text-rose-200 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-rose-100 truncate">Train → Sky Bridge</div>
+                  <div className="text-[10px] text-rose-200/85 truncate">36.5m Over 3 Oceans</div>
+                </div>
+              </button>
+            </div>
+
+            {/* Tri-Modal Underground Path Network (Land · Rail · Air) */}
+            <div className="rounded-xl p-2.5 bg-[#0f2220] border border-emerald-400/35 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold text-emerald-200 truncate">
+                    Underground Path (Land · Rail · Air)
+                  </div>
+                  <div className="text-[10px] text-emerald-100/75 truncate">
+                    Drive cars, ride the Train, or fly aircraft underground across 5 portals
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="mobile-underground-road-btn"
+                  onClick={() => {
+                    if (hud.inUndergroundRoad) onExitUndergroundRoad();
+                    else onEnterUndergroundRoad('central_valley');
+                    onClose();
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-[10px] shrink-0 cursor-pointer"
+                >
+                  {hud.inUndergroundRoad ? 'Exit Surface' : 'Enter Portal'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {UNDERGROUND_ROAD_PORTALS.map((portal) => (
+                  <button
+                    key={portal.id}
+                    type="button"
+                    data-testid={`mobile-underground-dest-${portal.id}`}
+                    onClick={() => {
+                      onEnterUndergroundRoad('central_valley', portal.id);
+                      onClose();
+                    }}
+                    className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-300/30 text-[10px] font-medium text-emerald-100 cursor-pointer"
+                  >
+                    → {portal.regionLabel.split(' · ')[0]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               data-testid="mobile-enter-metro-btn"
@@ -990,6 +1428,7 @@ export const MobilePhoneModal: React.FC<MobilePhoneModalProps> = ({
                 </div>
               </div>
             </button>
+          </div>
           </div>
 
           <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-400 pt-0.5">

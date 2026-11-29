@@ -13,6 +13,7 @@ import type {
 import type { DirtBike49ccState } from './dirtBike';
 import type { HoverGliderState } from './hoverGlider';
 import type { WildlifeDiscoverySnapshot } from './wildlifeEcosystem';
+import type { DinoSanctuaryHudState } from './dinoSanctuaryCatalog';
 
 export type GameMode =
   | 'title'
@@ -85,7 +86,9 @@ export type VehicleKind =
   | 'jetski_perf'
   | 'dirt_bike_49cc'
   | 'hover_glider'
-  | 'orange_heli';
+  | 'orange_heli'
+  | 'aetheria_v01'
+  | 'classic_park_train';
 
 export type BoatId =
   | 'lake_boat'
@@ -203,7 +206,10 @@ export type InteractableKind =
   | 'jurassic_gate_toggle'
   | 'vehicle_garage_console'
   | 'airport_aircraft_stand'
-  | 'terrace_aircraft_lever';
+  | 'terrace_aircraft_lever'
+  | 'aetheria_v01_drive'
+  | 'classic_park_train_ride'
+  | 'classic_park_bell';
 
 export interface InteractableItem {
   id: string;
@@ -300,6 +306,14 @@ export interface IcelandState {
   greetedIglooMan: boolean;
 }
 
+export interface TrainCallTarget {
+  t: number;
+  worldX: number;
+  worldZ: number;
+  label: string;
+  arrived: boolean;
+}
+
 export interface TrainState {
   trainName: string;
   trainNumber: string;
@@ -320,6 +334,7 @@ export interface TrainState {
   routePlan: TrainRoutePlan | null;
   lastPassedStationIndex: number | null;
   journeyProgress: number; // 0..1 along active route
+  callTarget?: TrainCallTarget | null;
 }
 
 export interface BusStop {
@@ -559,6 +574,7 @@ export interface HudSnapshot {
   canExitBus: boolean;
   canTransferToIceland: boolean;
   dinosaurIsland: DinosaurIslandHudState;
+  dinoSanctuary: DinoSanctuaryHudState;
   safariCarSpeedKmh: number;
   trainDriverMode: boolean;
   busDriverMode: boolean;
@@ -628,6 +644,7 @@ export interface HudSnapshot {
   };
   snowmanRescue: {
     phase: 'idle' | 'approaching' | 'boarding' | 'transporting' | 'arrived';
+    enabled?: boolean;
     oceanSwimSeconds: number;
     thresholdSeconds: number;
     inOceanWater: boolean;
@@ -649,13 +666,34 @@ export interface HudSnapshot {
     depthM: number;
     vignetteAlpha: number;
     reefZoneName: string | null;
+    oceanBiomeId?: 'coral_reef' | 'deep_trench' | 'arctic_ice_sea';
+    oceanBiomeName?: string | null;
+    vignetteTintRgb?: string;
   };
+  autoRainClimate?: boolean;
   trainDriverNotch: -1 | 0 | 1 | 2 | 3;
-  trainGradeType: 'surface' | 'elevated' | 'subway_tunnel';
+  trainGradeType: 'surface' | 'elevated' | 'sky_bridge' | 'subway_tunnel';
+  trainCallStatus?: string | null;
+  inUndergroundRoad?: boolean;
+  undergroundRoadHubName?: string | null;
+  undergroundRoadMode?: 'land' | 'rail' | 'air' | null;
   orangeHeli: {
     name: string;
     speedKmh: number;
     altitudeM: number;
+    boostActive: boolean;
+  };
+  aetheriaV01: {
+    mode: 'ground' | 'transforming_to_flight' | 'flight' | 'transforming_to_ground';
+    flightMorph: number;
+    doorsOpen: boolean;
+    finish: 'aether' | 'obsidian' | 'sapphire' | 'crimson';
+    colorCycleActive?: boolean;
+    liveSwatchHex?: string;
+    nextColorShiftSec?: number;
+    speedKmh: number;
+    altitudeM: number;
+    propulsionPower: number;
     boostActive: boolean;
   };
 }

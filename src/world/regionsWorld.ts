@@ -20,8 +20,10 @@ import {
   OCEAN_HEIGHTMAP_BOUNDS,
   OCEAN_THEMES,
   buildSeabedHeightTextureData,
+  computeBlendedOceanParamsAt,
   computeOceanWeatherParams,
   evaluateGerstnerOceanCPU,
+  getDominantOceanThemeAt,
   type OceanThemeId,
 } from '../game/gerstnerOcean';
 import type { CampingState, InteractableItem, WeatherType } from '../game/types';
@@ -33,6 +35,7 @@ export interface RegionsWorldSystem {
   interactables: InteractableItem[];
   triggerIglooManWave: () => void;
   setOceanTheme: (themeId: OceanThemeId) => void;
+  setMultiOceanMode: (enabled: boolean) => void;
   getOceanTheme: () => OceanThemeId;
   update: (
     time: number,
@@ -113,6 +116,7 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
   heightDataTexture.needsUpdate = true;
 
   let activeOceanTheme: OceanThemeId = 'bengal';
+  let multiOceanMode = true;
   const initOceanParams = computeOceanWeatherParams('clear', activeOceanTheme);
 
   const oceanUniforms = {
@@ -137,15 +141,35 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     uShallowColor: { value: new THREE.Color(...initOceanParams.theme.shallowColor) },
     uSSSTint: { value: new THREE.Color(...initOceanParams.theme.sssTint) },
     uSandColor: { value: new THREE.Color(...initOceanParams.theme.sandColor) },
+    uMultiOceanBlend: { value: 1.0 },
+    uBengalAbyssal: { value: new THREE.Color(...OCEAN_THEMES.bengal.abyssalColor) },
+    uBengalShallow: { value: new THREE.Color(...OCEAN_THEMES.bengal.shallowColor) },
+    uBengalSSS: { value: new THREE.Color(...OCEAN_THEMES.bengal.sssTint) },
+    uBengalSand: { value: new THREE.Color(...OCEAN_THEMES.bengal.sandColor) },
+    uAtlanticAbyssal: { value: new THREE.Color(...OCEAN_THEMES.atlantic.abyssalColor) },
+    uAtlanticShallow: { value: new THREE.Color(...OCEAN_THEMES.atlantic.shallowColor) },
+    uAtlanticSSS: { value: new THREE.Color(...OCEAN_THEMES.atlantic.sssTint) },
+    uAtlanticSand: { value: new THREE.Color(...OCEAN_THEMES.atlantic.sandColor) },
+    uPacificAbyssal: { value: new THREE.Color(...OCEAN_THEMES.pacific.abyssalColor) },
+    uPacificShallow: { value: new THREE.Color(...OCEAN_THEMES.pacific.shallowColor) },
+    uPacificSSS: { value: new THREE.Color(...OCEAN_THEMES.pacific.sssTint) },
+    uPacificSand: { value: new THREE.Color(...OCEAN_THEMES.pacific.sandColor) },
   };
 
   const applyOceanThemeUniforms = (themeId: OceanThemeId) => {
     activeOceanTheme = themeId;
+    multiOceanMode = false;
+    oceanUniforms.uMultiOceanBlend.value = 0.0;
     const t = OCEAN_THEMES[themeId] ?? OCEAN_THEMES.bengal;
     oceanUniforms.uAbyssalColor.value.setRGB(t.abyssalColor[0], t.abyssalColor[1], t.abyssalColor[2]);
     oceanUniforms.uShallowColor.value.setRGB(t.shallowColor[0], t.shallowColor[1], t.shallowColor[2]);
     oceanUniforms.uSSSTint.value.setRGB(t.sssTint[0], t.sssTint[1], t.sssTint[2]);
     oceanUniforms.uSandColor.value.setRGB(t.sandColor[0], t.sandColor[1], t.sandColor[2]);
+  };
+
+  const setMultiOceanMode = (enabled: boolean) => {
+    multiOceanMode = enabled;
+    oceanUniforms.uMultiOceanBlend.value = enabled ? 1.0 : 0.0;
   };
 
   const oceanMat = new THREE.ShaderMaterial({
@@ -164,6 +188,7 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       uniform vec2 uHeightMapCenter;
       uniform float uWorldSize;
       uniform float uWaterLevel;
+      uniform float uMultiOceanBlend;
 
       varying vec3 vWorldPos;
       varying vec3 vNormal;
@@ -172,6 +197,18 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
 
       const float PI = 3.14159265359;
       const float G = 9.81;
+
+      vec3 sampleOceanBasinWeightsV(vec2 xz) {
+        float meanderX = sin(xz.y * 0.0085) * 32.0 + cos(xz.y * 0.019) * 14.0;
+        float meanderZ = cos(xz.x * 0.0075) * 28.0 + sin(xz.x * 0.017) * 12.0;
+        float wAtlantic = smoothstep(138.0, 42.0, xz.y + meanderZ);
+        float nonAtlantic = 1.0 - wAtlantic;
+        float eastPacific = smoothstep(182.0, 298.0, xz.x + meanderX);
+        float wPacific = nonAtlantic * eastPacific;
+        float wBengal = nonAtlantic * (1.0 - eastPacific);
+        float s = max(0.0001, wBengal + wAtlantic + wPacific);
+        return vec3(wBengal, wAtlantic, wPacific) / s;
+      }
 
       float sampleSeabedHeight(vec2 worldXZ) {
         vec2 uv = ((worldXZ - uHeightMapCenter) / uWorldSize) + 0.5;
@@ -209,18 +246,23 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         vec3 dPdz = vec3(0.0, 0.0, 1.0);
         vec2 primaryWind = normalize(vec2(0.08, 0.99));
 
+        vec3 basinW = sampleOceanBasinWeightsV(worldBase.xz);
+        float basinAmpMult = mix(1.0, basinW.x * 0.96 + basinW.y * 1.24 + basinW.z * 0.92, uMultiOceanBlend);
+        float basinSteepMult = mix(1.0, basinW.x * 0.98 + basinW.y * 1.12 + basinW.z * 0.92, uMultiOceanBlend);
+        float basinWlMult = mix(1.0, basinW.x * 0.94 + basinW.y * 1.04 + basinW.z * 1.18, uMultiOceanBlend);
+
         for (int i = 0; i < 8; i++) {
           vec2 rawDir;
           float relLen, relAmp, phaseOff;
           getWaveParams(i, rawDir, relLen, relAmp, phaseOff);
 
           vec2 D = normalize(mix(primaryWind, normalize(rawDir), uSpread));
-          float wl = max(3.5, uWavelength * relLen);
+          float wl = max(3.5, uWavelength * basinWlMult * relLen);
           float k = 2.0 * PI / wl;
           float omega = sqrt(G * k);
 
-          float A = (wl / 28.0) * 0.40 * relAmp * uAmplitude * depthAmpFactor;
-          float shoalSteep = uSteepness * (1.0 + 0.45 * smoothstep(6.0, 1.2, waterDepth));
+          float A = (wl / 28.0) * 0.40 * relAmp * uAmplitude * basinAmpMult * depthAmpFactor;
+          float shoalSteep = uSteepness * basinSteepMult * (1.0 + 0.45 * smoothstep(6.0, 1.2, waterDepth));
           float Qi = clamp(shoalSteep * 0.165 / (k * A + 0.0001), 0.0, 0.23);
 
           float shallowPhaseDelay = k * log(1.0 + exp(-waterDepth * 0.38)) * 2.2;
@@ -277,11 +319,36 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       uniform vec3 uShallowColor;
       uniform vec3 uSSSTint;
       uniform vec3 uSandColor;
+      uniform float uMultiOceanBlend;
+      uniform vec3 uBengalAbyssal;
+      uniform vec3 uBengalShallow;
+      uniform vec3 uBengalSSS;
+      uniform vec3 uBengalSand;
+      uniform vec3 uAtlanticAbyssal;
+      uniform vec3 uAtlanticShallow;
+      uniform vec3 uAtlanticSSS;
+      uniform vec3 uAtlanticSand;
+      uniform vec3 uPacificAbyssal;
+      uniform vec3 uPacificShallow;
+      uniform vec3 uPacificSSS;
+      uniform vec3 uPacificSand;
 
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vJacobian;
       varying float vWaveHeight;
+
+      vec3 sampleOceanBasinWeights(vec2 xz) {
+        float meanderX = sin(xz.y * 0.0085) * 32.0 + cos(xz.y * 0.019) * 14.0;
+        float meanderZ = cos(xz.x * 0.0075) * 28.0 + sin(xz.x * 0.017) * 12.0;
+        float wAtlantic = smoothstep(138.0, 42.0, xz.y + meanderZ);
+        float nonAtlantic = 1.0 - wAtlantic;
+        float eastPacific = smoothstep(182.0, 298.0, xz.x + meanderX);
+        float wPacific = nonAtlantic * eastPacific;
+        float wBengal = nonAtlantic * (1.0 - eastPacific);
+        float s = max(0.0001, wBengal + wAtlantic + wPacific);
+        return vec3(wBengal, wAtlantic, wPacific) / s;
+      }
 
       float sampleSeabedExact(vec2 worldXZ) {
         vec2 uv = ((worldXZ - uHeightMapCenter) / uWorldSize) + 0.5;
@@ -412,27 +479,42 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         R.y = max(R.y, 0.015);
         vec3 skyReflection = evaluateSkyReflection(R, L, uSkyColor, uSunColor, dayFactor);
 
-        // 3. Theme-Driven Deep Water Absorption & Shallow Coastal Bathymetry Refraction
-        vec3 abyssalColor = uAbyssalColor * (0.45 + 0.65 * sunElev) * lightScale;
-        vec3 shallowScatter = uShallowColor * (0.55 + 0.60 * sunElev) * lightScale;
+        // 3. Multi-Ocean Basin Spatial Optical Blending (Bay of Bengal + North Atlantic + Pacific Reef!)
+        vec3 basinW = sampleOceanBasinWeights(vWorldPos.xz);
+        vec3 multiAbyssal = uBengalAbyssal * basinW.x + uAtlanticAbyssal * basinW.y + uPacificAbyssal * basinW.z;
+        vec3 multiShallow = uBengalShallow * basinW.x + uAtlanticShallow * basinW.y + uPacificShallow * basinW.z;
+        vec3 multiSSS = uBengalSSS * basinW.x + uAtlanticSSS * basinW.y + uPacificSSS * basinW.z;
+        vec3 multiSand = uBengalSand * basinW.x + uAtlanticSand * basinW.y + uPacificSand * basinW.z;
+        float multiFoamMult = basinW.x * 1.0 + basinW.y * 1.32 + basinW.z * 0.92;
+        float multiSSSMult = basinW.x * 1.04 + basinW.y * 0.85 + basinW.z * 1.24;
+
+        vec3 effAbyssal = mix(uAbyssalColor, multiAbyssal, uMultiOceanBlend);
+        vec3 effShallow = mix(uShallowColor, multiShallow, uMultiOceanBlend);
+        vec3 effSSS = mix(uSSSTint, multiSSS, uMultiOceanBlend);
+        vec3 effSand = mix(uSandColor, multiSand, uMultiOceanBlend);
+        float effFoamIntensity = uFoamIntensity * mix(1.0, multiFoamMult, uMultiOceanBlend);
+        float effSSSIntensity = uSSSIntensity * mix(1.0, multiSSSMult, uMultiOceanBlend);
+
+        vec3 abyssalColor = effAbyssal * (0.45 + 0.65 * sunElev) * lightScale;
+        vec3 shallowScatter = effShallow * (0.55 + 0.60 * sunElev) * lightScale;
         vec3 deepWaterCol = mix(shallowScatter, abyssalColor, pow(1.0 - NoV, 0.65));
 
         // Beer-Lambert optical transmission through shallow coastal water & island reefs
         float opticalDepth = max(0.0, waterColumnDepth);
         float seabedVisibility = exp(-opticalDepth * 0.46);
         float caustics = computeCaustics(vWorldPos.xz + N.xz * 0.65, uTime) * smoothstep(5.5, 0.2, opticalDepth) * dayFactor;
-        vec3 submergedSand = uSandColor * (0.36 + 0.62 * max(L.y, 0.15)) * lightScale + vec3(1.0, 0.95, 0.80) * caustics * 0.52;
+        vec3 submergedSand = effSand * (0.36 + 0.62 * max(L.y, 0.15)) * lightScale + vec3(1.0, 0.95, 0.80) * caustics * 0.52;
 
         vec3 waterBodyColor = mix(deepWaterCol, shallowScatter, exp(-opticalDepth * 0.18));
         waterBodyColor = mix(waterBodyColor, submergedSand, seabedVisibility * 0.82);
 
-        // 4. Subsurface Scattering (SSS) jade-turquoise crest translucency
+        // 4. Subsurface Scattering (SSS) jade-turquoise / sapphire / cyan crest translucency
         float waveThinness = clamp((vWaveHeight + 0.45) * 0.48, 0.0, 1.0) * pow(1.0 - N.y, 0.35);
         vec3 sssDir = normalize(L + N * 0.6);
         float forwardScatter = pow(clamp(dot(V, -sssDir), 0.0, 1.0), 3.5);
         float ambientCrestScatter = clamp(vWaveHeight * 0.38 + 0.16, 0.0, 1.0) * (1.0 - NoV * 0.5);
 
-        vec3 sssContribution = uSSSTint * (forwardScatter * 1.55 + ambientCrestScatter * 0.62) * waveThinness * uSSSIntensity * lightScale;
+        vec3 sssContribution = effSSS * (forwardScatter * 1.55 + ambientCrestScatter * 0.62) * waveThinness * effSSSIntensity * lightScale;
         vec3 refracted = waterBodyColor + sssContribution * (1.0 - seabedVisibility * 0.55);
         vec3 surfaceColor = mix(refracted, skyReflection, fresnel * 0.54);
 
@@ -448,18 +530,22 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         float specSheen = pow(NoH, 48.0) * 0.28;
         surfaceColor += sunLightCol * (specCore + specSheen) * (0.22 + 0.78 * fresnel) * max(NoL, 0.10);
 
-        // 6. Jacobian Whitecap Foam + Shallow Surf Breakers + Shoreline Swash Lace
+        // 6. Jacobian Whitecap Foam + Shallow Surf Breakers + 3-Ocean Current Convergence Seam
         float foamNoiseA = noise2D(vWorldPos.xz * 1.4 + vec2(uTime * 0.35, -uTime * 0.2));
         float foamNoiseB = noise2D(vWorldPos.xz * 5.2 - vec2(uTime * 0.5, uTime * 0.4));
         float bubblePattern = smoothstep(0.24, 0.80, foamNoiseA * 0.60 + foamNoiseB * 0.40);
 
         float surfZoneBoost = smoothstep(3.2, 0.35, opticalDepth) * 0.30 * max(0.0, vWaveHeight + 0.18);
-        float crestCompression = clamp(((0.58 - vJacobian) * 1.9 + surfZoneBoost) * uFoamIntensity, 0.0, 1.0);
+        float crestCompression = clamp(((0.58 - vJacobian) * 1.9 + surfZoneBoost) * effFoamIntensity, 0.0, 1.0);
         float crestFoam = smoothstep(0.22, 0.74, crestCompression) * (0.50 + 0.50 * bubblePattern);
         float trailFoam = smoothstep(0.08, 0.48, crestCompression) * smoothstep(0.50, 0.84, bubblePattern) * 0.42;
         float swashEdge = smoothstep(0.42, 0.0, opticalDepth) * (0.50 + 0.50 * sin(opticalDepth * 16.0 - uTime * 3.0)) * bubblePattern;
 
-        float totalFoam = clamp(crestFoam + trailFoam + swashEdge * 0.72, 0.0, 0.92) * detailFade;
+        // Subtle frothy ocean-current convergence ribbons where Bengal, Atlantic & Pacific seas meet!
+        float maxW = max(basinW.x, max(basinW.y, basinW.z));
+        float convergenceLine = smoothstep(0.68, 0.44, maxW) * uMultiOceanBlend * smoothstep(0.35, 0.82, bubblePattern) * 0.34;
+
+        float totalFoam = clamp(crestFoam + trailFoam + swashEdge * 0.72 + convergenceLine, 0.0, 0.92) * detailFade;
         vec3 foamAlbedo = mix(vec3(0.82, 0.76, 0.72), vec3(0.95, 0.98, 1.0), sunElev) * lightScale;
         foamAlbedo *= (0.45 + 0.55 * max(NoL, 0.25));
         surfaceColor = mix(surfaceColor, foamAlbedo, totalFoam);
@@ -510,8 +596,27 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       uniform float uWorldSize;
       uniform vec3 uAbyssalColor;
       uniform vec3 uShallowColor;
+      uniform float uMultiOceanBlend;
+      uniform vec3 uBengalAbyssal;
+      uniform vec3 uBengalShallow;
+      uniform vec3 uAtlanticAbyssal;
+      uniform vec3 uAtlanticShallow;
+      uniform vec3 uPacificAbyssal;
+      uniform vec3 uPacificShallow;
 
       varying vec3 vWorldPos;
+
+      vec3 sampleOceanBasinWeightsInf(vec2 xz) {
+        float meanderX = sin(xz.y * 0.0085) * 32.0 + cos(xz.y * 0.019) * 14.0;
+        float meanderZ = cos(xz.x * 0.0075) * 28.0 + sin(xz.x * 0.017) * 12.0;
+        float wAtlantic = smoothstep(138.0, 42.0, xz.y + meanderZ);
+        float nonAtlantic = 1.0 - wAtlantic;
+        float eastPacific = smoothstep(182.0, 298.0, xz.x + meanderX);
+        float wPacific = nonAtlantic * eastPacific;
+        float wBengal = nonAtlantic * (1.0 - eastPacific);
+        float s = max(0.0001, wBengal + wAtlantic + wPacific);
+        return vec3(wBengal, wAtlantic, wPacific) / s;
+      }
 
       float hash21(vec2 p) {
         p = fract(p * vec2(234.34, 435.345));
@@ -596,8 +701,20 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         R.y = max(R.y, 0.015);
         vec3 skyReflection = evaluateSkyReflection(R, L, uSkyColor, uSunColor, dayFactor);
 
-        vec3 abyssalColor = uAbyssalColor * (0.45 + 0.65 * sunElev) * lightScale;
-        vec3 shallowScatter = uShallowColor * (0.55 + 0.60 * sunElev) * lightScale;
+        vec3 basinW = sampleOceanBasinWeightsInf(vWorldPos.xz);
+        vec3 effAbyssal = mix(
+          uAbyssalColor,
+          uBengalAbyssal * basinW.x + uAtlanticAbyssal * basinW.y + uPacificAbyssal * basinW.z,
+          uMultiOceanBlend
+        );
+        vec3 effShallow = mix(
+          uShallowColor,
+          uBengalShallow * basinW.x + uAtlanticShallow * basinW.y + uPacificShallow * basinW.z,
+          uMultiOceanBlend
+        );
+
+        vec3 abyssalColor = effAbyssal * (0.45 + 0.65 * sunElev) * lightScale;
+        vec3 shallowScatter = effShallow * (0.55 + 0.60 * sunElev) * lightScale;
         vec3 deepWaterCol = mix(shallowScatter, abyssalColor, pow(1.0 - NoV, 0.65));
 
         vec3 surfaceColor = mix(deepWaterCol, skyReflection, fresnel * 0.54);
@@ -1515,7 +1632,12 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     playerZ = 0,
     weather: WeatherType = 'clear'
   ) => {
-    const oceanParams = computeOceanWeatherParams(weather, activeOceanTheme);
+    const oceanParams = multiOceanMode
+      ? computeBlendedOceanParamsAt(playerX, playerZ, weather)
+      : computeOceanWeatherParams(weather, activeOceanTheme);
+    if (multiOceanMode) {
+      activeOceanTheme = getDominantOceanThemeAt(playerX, playerZ);
+    }
     oceanUniforms.uTime.value = time;
     oceanUniforms.uSunDir.value.copy(sunDir);
     oceanUniforms.uSkyColor.value.copy(skyColor);
@@ -1536,7 +1658,8 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       const bx = 118 + idx * 6.5;
       const bz = 74 + idx * 5.2;
       const relBedH = groundHeightAt(bx, bz) - WATER_LEVEL;
-      const sample = evaluateGerstnerOceanCPU(bx, bz, time, oceanParams, relBedH);
+      const boatOcean = multiOceanMode ? computeBlendedOceanParamsAt(bx, bz, weather) : oceanParams;
+      const sample = evaluateGerstnerOceanCPU(bx, bz, time, boatOcean, relBedH);
       b.position.y = WATER_LEVEL + 0.24 + sample.y * 0.85;
       b.rotation.z = -sample.nx * 0.45;
       b.rotation.x = sample.nz * 0.38;
@@ -1633,6 +1756,7 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     interactables,
     triggerIglooManWave,
     setOceanTheme: applyOceanThemeUniforms,
+    setMultiOceanMode,
     getOceanTheme: () => activeOceanTheme,
     update,
     dispose: () => {

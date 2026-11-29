@@ -5,6 +5,7 @@ import {
   AIRPORT_GROUND_Y,
   AIRPORT_RUNWAY_BOUNDS,
   AIRPORT_TERMINAL_CENTER,
+  HERO_STATUES_PLAZA_POS,
   METRO_EXIT_STAIRS_POS,
   METRO_FLOOR_Y,
   METRO_MEZZANINE_Y,
@@ -739,6 +740,287 @@ export function buildAirportMetroWorld(_isSoftwareGl = false): AirportMetroWorld
     }
   );
 
+  // =========================================================================
+  // 3B. HALF IRON MAN & STEVE HARRINGTON HERO STATUES PLAZA AT (277, -279)
+  // =========================================================================
+  const statuesGroup = new THREE.Group();
+  statuesGroup.position.set(HERO_STATUES_PLAZA_POS.x, HERO_STATUES_PLAZA_POS.y, HERO_STATUES_PLAZA_POS.z);
+
+  const statueMarbleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.25 });
+  const statueGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    roughness: 0.25,
+    metalness: 0.78,
+    emissive: new THREE.Color(0xca8a04),
+    emissiveIntensity: 0.22,
+  });
+  const ironCrimsonMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    roughness: 0.28,
+    metalness: 0.72,
+    emissive: new THREE.Color(0x7f1d1d),
+    emissiveIntensity: 0.25,
+  });
+  const arcReactorCyanMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    roughness: 0.15,
+    emissive: new THREE.Color(0x38bdf8),
+    emissiveIntensity: 2.2,
+  });
+  const steveJacketMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55, metalness: 0.15 });
+  const steveVestMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65, metalness: 0.1 });
+  const steveSkinMat = new THREE.MeshStandardMaterial({ color: 0xf2c9a6, roughness: 0.55, metalness: 0.08 });
+  const steveHairMat = new THREE.MeshStandardMaterial({ color: 0x452714, roughness: 0.68, metalness: 0.08 });
+  const batWoodMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.58, metalness: 0.12 });
+
+  // Circular Stepped Monument Plaza Deck & Golden Ring Trim at (277, -279)
+  const plazaBase = new THREE.Mesh(new THREE.CylinderGeometry(12.8, 13.6, 0.36, 32), statueMarbleMat);
+  plazaBase.position.y = 0.18;
+  const plazaRing = new THREE.Mesh(new THREE.TorusGeometry(12.6, 0.16, 8, 48), statueGoldMat);
+  plazaRing.rotation.x = Math.PI * 0.5;
+  plazaRing.position.y = 0.36;
+  statuesGroup.add(plazaBase, plazaRing);
+
+  const unitBoxS = new THREE.BoxGeometry(1, 1, 1);
+  const unitCylS = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
+  const unitSphereS = new THREE.SphereGeometry(0.5, 12, 10);
+  const unitConeS = new THREE.ConeGeometry(0.5, 1, 8);
+
+  const buildSpikedNailBat = (scale = 1): THREE.Group => {
+    const batG = new THREE.Group();
+    const shaft = new THREE.Mesh(unitCylS, batWoodMat);
+    shaft.scale.set(0.24 * scale, 2.6 * scale, 0.24 * scale);
+    shaft.position.y = 1.1 * scale;
+    batG.add(shaft);
+    // Silver nails protruding around the bat barrel
+    for (let n = 0; n < 8; n++) {
+      const ang = (n / 8) * Math.PI * 2;
+      const nail = new THREE.Mesh(unitConeS, steelMat);
+      nail.scale.set(0.08 * scale, 0.42 * scale, 0.08 * scale);
+      nail.position.set(
+        Math.cos(ang) * 0.22 * scale,
+        (1.65 + (n % 3) * 0.26) * scale,
+        Math.sin(ang) * 0.22 * scale
+      );
+      nail.rotation.z = -Math.cos(ang) * Math.PI * 0.5;
+      nail.rotation.x = Math.sin(ang) * Math.PI * 0.5;
+      batG.add(nail);
+    }
+    return batG;
+  };
+
+  // 1. CENTER COLOSSAL SPLIT-HALF MONUMENT STATUE (Left Half = Iron Man, Right Half = Steve Harrington)
+  const centerPlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.1, 2.4, 16), statueMarbleMat);
+  centerPlinth.position.set(0, 1.38, 0);
+  const centerTrim = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.22, 16), statueGoldMat);
+  centerTrim.position.set(0, 2.52, 0);
+  statuesGroup.add(centerPlinth, centerTrim);
+
+  // Waist-up Split-Half Statue (faces +Z toward arriving visitors at z = -268)
+  const splitStatue = new THREE.Group();
+  splitStatue.position.set(0, 2.62, 0);
+
+  // Golden centerline seam divider plate
+  const centerSeam = new THREE.Mesh(unitBoxS, statueGoldMat);
+  centerSeam.scale.set(0.12, 6.4, 1.55);
+  centerSeam.position.set(0, 3.2, 0);
+  splitStatue.add(centerSeam);
+
+  // LEFT HALF (-X): IRON MAN MARK LXXXV HALF-BODY
+  const ironTorsoHalf = new THREE.Mesh(unitBoxS, ironCrimsonMat);
+  ironTorsoHalf.scale.set(1.45, 3.6, 1.38);
+  ironTorsoHalf.position.set(-0.75, 1.9, 0);
+  const ironGoldRib = new THREE.Mesh(unitBoxS, statueGoldMat);
+  ironGoldRib.scale.set(1.5, 1.35, 1.44);
+  ironGoldRib.position.set(-0.76, 1.75, 0.02);
+  const ironArcHalf = new THREE.Mesh(unitCylS, arcReactorCyanMat);
+  ironArcHalf.rotation.x = Math.PI * 0.5;
+  ironArcHalf.scale.set(0.75, 0.25, 0.75);
+  ironArcHalf.position.set(-0.38, 2.65, 0.68);
+  const ironShoulder = new THREE.Mesh(unitSphereS, ironCrimsonMat);
+  ironShoulder.scale.set(1.25, 1.15, 1.25);
+  ironShoulder.position.set(-1.68, 3.35, 0);
+  const ironArm = new THREE.Mesh(unitCylS, statueGoldMat);
+  ironArm.scale.set(0.58, 2.45, 0.58);
+  ironArm.rotation.x = 0.72;
+  ironArm.rotation.z = 0.26;
+  ironArm.position.set(-1.95, 3.65, 0.85);
+  const ironRepulsorPalm = new THREE.Mesh(unitSphereS, arcReactorCyanMat);
+  ironRepulsorPalm.scale.setScalar(0.68);
+  ironRepulsorPalm.position.set(-2.22, 4.35, 1.78);
+  const ironHeadHalf = new THREE.Mesh(unitBoxS, ironCrimsonMat);
+  ironHeadHalf.scale.set(0.74, 1.55, 1.28);
+  ironHeadHalf.position.set(-0.38, 4.65, 0.04);
+  const ironFaceplateHalf = new THREE.Mesh(unitBoxS, statueGoldMat);
+  ironFaceplateHalf.scale.set(0.72, 1.25, 0.35);
+  ironFaceplateHalf.position.set(-0.38, 4.6, 0.58);
+  const ironEye = new THREE.Mesh(unitBoxS, arcReactorCyanMat);
+  ironEye.scale.set(0.46, 0.16, 0.15);
+  ironEye.position.set(-0.4, 4.82, 0.74);
+  splitStatue.add(
+    ironTorsoHalf,
+    ironGoldRib,
+    ironArcHalf,
+    ironShoulder,
+    ironArm,
+    ironRepulsorPalm,
+    ironHeadHalf,
+    ironFaceplateHalf,
+    ironEye
+  );
+
+  // RIGHT HALF (+X): STEVE HARRINGTON HALF-BODY WITH SPIKED BAT
+  const steveTorsoHalf = new THREE.Mesh(unitBoxS, steveJacketMat);
+  steveTorsoHalf.scale.set(1.45, 3.6, 1.38);
+  steveTorsoHalf.position.set(0.75, 1.9, 0);
+  const steveLapel = new THREE.Mesh(unitBoxS, steveVestMat);
+  steveLapel.scale.set(1.48, 2.2, 1.42);
+  steveLapel.position.set(0.76, 2.1, 0.02);
+  const steveShoulder = new THREE.Mesh(unitSphereS, steveJacketMat);
+  steveShoulder.scale.set(1.2, 1.1, 1.2);
+  steveShoulder.position.set(1.65, 3.3, 0);
+  const steveArm = new THREE.Mesh(unitCylS, steveJacketMat);
+  steveArm.scale.set(0.56, 2.35, 0.56);
+  steveArm.rotation.z = -0.45;
+  steveArm.rotation.x = -0.25;
+  steveArm.position.set(2.05, 4.1, 0.25);
+  const steveBat = buildSpikedNailBat(1.35);
+  steveBat.position.set(2.38, 4.85, 0.35);
+  steveBat.rotation.z = 0.38;
+  steveBat.rotation.x = -0.18;
+  const steveHeadHalf = new THREE.Mesh(unitBoxS, steveSkinMat);
+  steveHeadHalf.scale.set(0.74, 1.48, 1.22);
+  steveHeadHalf.position.set(0.38, 4.62, 0.04);
+  const steveHairSweep = new THREE.Mesh(unitSphereS, steveHairMat);
+  steveHairSweep.scale.set(1.1, 0.95, 1.55);
+  steveHairSweep.position.set(0.45, 5.38, 0.12);
+  const steveHairSide = new THREE.Mesh(unitBoxS, steveHairMat);
+  steveHairSide.scale.set(0.42, 1.25, 1.32);
+  steveHairSide.position.set(0.68, 4.82, 0);
+  splitStatue.add(
+    steveTorsoHalf,
+    steveLapel,
+    steveShoulder,
+    steveArm,
+    steveBat,
+    steveHeadHalf,
+    steveHairSweep,
+    steveHairSide
+  );
+  statuesGroup.add(splitStatue);
+
+  // 2. WEST PLINTH (-6.2m X): DEDICATED HALF-BODY IRON MAN BUST STATUE
+  const westPlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.1, 1.9, 14), statueMarbleMat);
+  westPlinth.position.set(-6.2, 1.13, 0.5);
+  const westTrim = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.88, 0.18, 14), statueGoldMat);
+  westTrim.position.set(-6.2, 2.08, 0.5);
+  statuesGroup.add(westPlinth, westTrim);
+
+  const ironBust = new THREE.Group();
+  ironBust.position.set(-6.2, 2.18, 0.5);
+  const ibChest = new THREE.Mesh(unitBoxS, ironCrimsonMat);
+  ibChest.scale.set(2.15, 2.65, 1.18);
+  ibChest.position.set(0, 1.35, 0);
+  const ibGoldPlate = new THREE.Mesh(unitBoxS, statueGoldMat);
+  ibGoldPlate.scale.set(1.65, 1.15, 1.24);
+  ibGoldPlate.position.set(0, 1.45, 0.03);
+  const ibArc = new THREE.Mesh(unitCylS, arcReactorCyanMat);
+  ibArc.rotation.x = Math.PI * 0.5;
+  ibArc.scale.set(0.68, 0.24, 0.68);
+  ibArc.position.set(0, 1.85, 0.58);
+  const ibHead = new THREE.Mesh(unitBoxS, ironCrimsonMat);
+  ibHead.scale.set(1.05, 1.25, 1.08);
+  ibHead.position.set(0, 3.32, 0.04);
+  const ibMask = new THREE.Mesh(unitBoxS, statueGoldMat);
+  ibMask.scale.set(0.92, 1.02, 0.28);
+  ibMask.position.set(0, 3.28, 0.48);
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(unitBoxS, arcReactorCyanMat);
+    eye.scale.set(0.28, 0.12, 0.12);
+    eye.position.set(side * 0.24, 3.45, 0.6);
+    const arm = new THREE.Mesh(unitCylS, ironCrimsonMat);
+    arm.scale.set(0.46, 1.85, 0.46);
+    arm.rotation.x = 0.65;
+    arm.rotation.z = side * -0.22;
+    arm.position.set(side * 1.38, 2.15, 0.55);
+    const palm = new THREE.Mesh(unitSphereS, arcReactorCyanMat);
+    palm.scale.setScalar(0.52);
+    palm.position.set(side * 1.55, 2.68, 1.25);
+    ironBust.add(eye, arm, palm);
+  }
+  ironBust.add(ibChest, ibGoldPlate, ibArc, ibHead, ibMask);
+  statuesGroup.add(ironBust);
+
+  // 3. EAST PLINTH (+6.2m X): DEDICATED HALF-BODY STEVE HARRINGTON BUST STATUE
+  const eastPlinth = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 2.1, 1.9, 14), statueMarbleMat);
+  eastPlinth.position.set(6.2, 1.13, 0.5);
+  const eastTrim = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.88, 0.18, 14), statueGoldMat);
+  eastTrim.position.set(6.2, 2.08, 0.5);
+  statuesGroup.add(eastPlinth, eastTrim);
+
+  const steveBust = new THREE.Group();
+  steveBust.position.set(6.2, 2.18, 0.5);
+  const sbChest = new THREE.Mesh(unitBoxS, steveJacketMat);
+  sbChest.scale.set(2.1, 2.65, 1.16);
+  sbChest.position.set(0, 1.35, 0);
+  const sbVest = new THREE.Mesh(unitBoxS, steveVestMat);
+  sbVest.scale.set(1.55, 1.85, 1.22);
+  sbVest.position.set(0, 1.45, 0.02);
+  const sbHead = new THREE.Mesh(unitBoxS, steveSkinMat);
+  sbHead.scale.set(1.02, 1.22, 1.04);
+  sbHead.position.set(0, 3.3, 0.04);
+  const sbHairCrown = new THREE.Mesh(unitSphereS, steveHairMat);
+  sbHairCrown.scale.set(1.38, 0.88, 1.42);
+  sbHairCrown.position.set(0, 3.95, 0.1);
+  const sbBat = buildSpikedNailBat(1.1);
+  sbBat.position.set(1.42, 3.15, 0.28);
+  sbBat.rotation.z = 0.42;
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(unitCylS, steveJacketMat);
+    arm.scale.set(0.45, 1.8, 0.45);
+    arm.rotation.z = side * -0.32;
+    arm.position.set(side * 1.32, 2.1, 0.18);
+    steveBust.add(arm);
+  }
+  steveBust.add(sbChest, sbVest, sbHead, sbHairCrown, sbBat);
+  statuesGroup.add(steveBust);
+
+  // Monument Sign Board & Inspectable Plaque at (277, -279)
+  const statueSignTex = makeCanvasTex(640, 140, (ctx, w, h) => {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#facc15';
+    ctx.font = '900 28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('IRON MAN & STEVE HARRINGTON STATUES', w * 0.5, 54);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '700 20px sans-serif';
+    ctx.fillText('HALF-BODY HERO MONUMENT PLAZA · (277, -279)', w * 0.5, 98);
+  });
+  disposables.push(statueSignTex);
+  const statueSignMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(6.4, 1.4, 0.22),
+    new THREE.MeshBasicMaterial({ map: statueSignTex })
+  );
+  statueSignMesh.position.set(0, 1.45, 7.6);
+  statuesGroup.add(statueSignMesh);
+
+  surfaceInteractables.push({
+    id: 'hero_statues_plaza_277_279',
+    kind: 'viewpoint',
+    label: 'Inspect Half Iron Man & Steve Harrington Statues (277, -279)',
+    sublabel: 'Colossal Split-Half Hero Monument & Twin Half-Body Bust Statues',
+    x: HERO_STATUES_PLAZA_POS.x,
+    y: HERO_STATUES_PLAZA_POS.y + 1.4,
+    z: HERO_STATUES_PLAZA_POS.z + 7.6,
+    radius: 8.5,
+    locationId: 'hero_statues_plaza',
+  });
+
+  surfaceGroup.add(statuesGroup);
   surfaceGroup.add(airportGroup);
 
   // =========================================================================

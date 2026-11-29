@@ -106,6 +106,7 @@ import {
   walkableHeightWithFloor,
   WATER_LEVEL,
   WATERFALL_CENTER,
+  WILDLIFE_FOREST_SANCTUARY_CENTER,
   type AabbCollider,
 } from '../game/terrain';
 import {
@@ -122,10 +123,12 @@ import {
 } from './underwaterOcean3D';
 import {
   applyTrainRoutePlan,
+  callTrainToTrackPosition,
   canBoardTrain,
   createInitialTrainState,
   createTrainRoutePlan,
   CROSSING_POINT,
+  findClosestSplineT,
   findNearbyStationIndex,
   getCombinedRailSectionT,
   getDisembarkPosition,
@@ -137,6 +140,28 @@ import {
   TRAIN_DRIVER_NOTCH_MPS,
   type TrainDriverNotch,
 } from '../game/railway';
+import {
+  formatHotkeyLetter,
+  loadVehicleHotkeys,
+  type SkyTaxiCraftId,
+  type VehicleHotkeyMap,
+} from '../game/vehicleHotkeys';
+import {
+  clampAirVehicleToUndergroundPath,
+  clampToUndergroundRoad,
+  createUndergroundRailState,
+  findPortalNearSurface3D,
+  findPortalNearUndergroundExit,
+  getNearestUndergroundPortal,
+  getUndergroundPortalById,
+  getUndergroundVehicleDomain,
+  isVehicleAllowedInUndergroundRoad,
+  stepUndergroundRail,
+  UNDERGROUND_ROAD_CEILING_Y,
+  UNDERGROUND_ROAD_FLOOR_Y,
+  type UndergroundPortalId,
+  type UndergroundRailState,
+} from '../game/undergroundRoad';
 import {
   computeStationCrowdProfile,
   generateStationAnnouncement,
@@ -204,18 +229,22 @@ import {
 } from '../game/playerLantern';
 import { createPlayerLanternRig, type PlayerLanternRig } from './playerLantern3D';
 import {
+  accumulatePointerLockDelta,
   applyScreenOrbitInput,
   applyScreenZoomInput,
+  createInitialPointerLockMouseBuffer,
   createInitialSmoothCameraState,
   createInitialSmoothLocomotionState,
   filterFrameDt,
   filterMovementInput,
+  flushPointerLockDelta,
   stepSmoothCameraOrbit,
   stepSmoothCameraRig,
   stepSmoothLocomotionVisuals,
   syncSmoothCameraImmediate,
   syncSmoothCameraOrbitTargets,
   syncSmoothLocomotionImmediate,
+  type PointerLockMouseBuffer,
   type SmoothCameraState,
   type SmoothLocomotionState,
 } from '../game/smoothCameraMotion';
@@ -253,11 +282,19 @@ import { createPlayerCharacter } from './player';
 import { createCompanionRig } from './companionMesh';
 import { buildPersonalHome } from './personalHome';
 import { buildRegionsWorld } from './regionsWorld';
+import { buildAdventureSkyBridgeWorld } from './adventureSkyBridgeWorld';
+import { buildUndergroundRoadWorld } from './undergroundRoadWorld';
+import {
+  ADVENTURE_BRIDGE_SUMMIT_SPAWN,
+  getAdventureBridgeFloorHeight,
+  isInsideAdventureBridgeFootprint,
+} from '../game/adventureSkyBridge';
 import { buildVehiclesWorld } from './vehiclesWorld';
 import {
   createInitialDinosaurIslandState,
   DINOSAUR_ARENA_CENTER,
   DINOSAUR_ISLAND_CENTER,
+  DINOSAUR_NORTH_ARRIVAL_SPAWN,
   extractDinosaurIslandHud,
   fireDinosaurIslandAk47,
   getActiveArenaWallColliders,
@@ -267,6 +304,7 @@ import {
   stepDinosaurIslandState,
   stepSafariCarState,
   toggleJurassicGate,
+  toggleJurassicRoofDoor,
   type DinosaurIslandState,
 } from '../game/dinosaurIsland';
 import { computeNavigationState, type NavigationTarget } from '../game/navigation';
@@ -314,8 +352,39 @@ import {
 } from '../game/skyTaxi';
 import { buildEnchantedForestWorld } from './enchantedForest';
 import { buildDinosaurIslandWorld } from './dinosaurIslandWorld';
+import {
+  createInitialDinoSanctuaryState,
+  DINO_SANCTUARY_SPECIES_MAP,
+  dropSanctuaryFood,
+  extractDinoSanctuaryHud,
+  feedSelectedSanctuaryCreature,
+  findSanctuaryCreatureBySpecies,
+  inspectNearestSanctuaryCreature,
+  petSanctuaryCreature,
+  refreshSanctuaryPopulation,
+  resetDinoSanctuary,
+  selectSanctuaryCreature,
+  setProceduralWavesEnabled,
+  spawnSanctuaryCreature,
+  stepDinoSanctuaryState,
+  triggerProceduralAnimalWave,
+  type DinoSanctuaryState,
+} from '../game/dinoSanctuaryCatalog';
 import { buildFirefliesWorld } from './firefliesWorld';
-import type { OceanThemeId } from '../game/gerstnerOcean';
+import {
+  getOceanBiomeAt,
+  OCEAN_BIOMES,
+  type OceanBiomeId,
+  type OceanThemeId,
+} from '../game/gerstnerOcean';
+import {
+  computeOceanSurfaceClimateOverlay,
+  createInitialDynamicClimateState,
+  notifyManualWeatherPick,
+  setDynamicClimateEnabled,
+  stepDynamicClimate,
+  type DynamicClimateState,
+} from '../game/dynamicClimate';
 import { buildWildlifeWorld } from './wildlifeWorld';
 import { buildBirdFlockingWorld } from './birdFlockingWorld';
 import { buildWorldPeople } from './people';
@@ -381,6 +450,20 @@ import {
 } from '../game/metroCity';
 import { createHeroCharacterRig } from './heroCharacters3D';
 import { buildBatmobileWorld } from './batmobileWorld';
+import {
+  AETHERIA_FINISHES,
+  createInitialAetheriaV01State,
+  getAetheriaNextColorShiftSec,
+  sampleAetheriaDynamicPaint,
+  selectAetheriaFinishState,
+  stepAetheriaV01,
+  toggleAetheriaColorCycleState,
+  toggleAetheriaDoorsState,
+  toggleAetheriaFlightModeState,
+  type AetheriaFinishId,
+  type AetheriaV01State,
+} from '../game/aetheriaV01';
+import { buildAetheriaV01World, type AetheriaV01World } from './aetheriaV013D';
 import { createHeroVfxSystem3D, type HeroVfxRenderInput } from './heroVfx3D';
 import {
   VAULT_CEILING_Y,
@@ -419,8 +502,10 @@ import {
   SUBMARINE_EXIT_POS,
   createInitialSnowmanRescueState,
   createInitialSubmarineState,
+  setOceanSnowmanRescueEnabled,
   stepOceanSnowmanRescue,
   stepSubmarineState,
+  stopOceanSnowmanRescue,
   type SnowmanRescueState,
   type SubmarineState,
 } from '../game/oceanWorldSystems';
@@ -522,6 +607,13 @@ export class DreamlineEngine {
   private companionRig: ReturnType<typeof createCompanionRig>;
   private personalHome: ReturnType<typeof buildPersonalHome>;
   private regionsWorld: ReturnType<typeof buildRegionsWorld>;
+  private adventureSkyBridgeWorld: ReturnType<typeof buildAdventureSkyBridgeWorld>;
+  private undergroundRoadWorld: ReturnType<typeof buildUndergroundRoadWorld>;
+  private inUndergroundRoad = false;
+  private undergroundPortalCooldown = 0;
+  private undergroundRailState: UndergroundRailState | null = null;
+  private vehicleHotkeys: VehicleHotkeyMap = loadVehicleHotkeys();
+  private prevTrainCallArrived = false;
   private vehiclesWorld: ReturnType<typeof buildVehiclesWorld>;
   private enchantedForest: ReturnType<typeof buildEnchantedForestWorld>;
   private dinosaurIslandWorld: ReturnType<typeof buildDinosaurIslandWorld>;
@@ -543,6 +635,7 @@ export class DreamlineEngine {
   private desertOasisWorld: ReturnType<typeof createDesertOasisWorld>;
   private heroRig: ReturnType<typeof createHeroCharacterRig>;
   private batmobileWorld: ReturnType<typeof buildBatmobileWorld>;
+  private aetheriaV01World: AetheriaV01World;
   private heroVfxWorld: ReturnType<typeof createHeroVfxSystem3D>;
   private homeVaultWorld: HomeUndergroundVault3D;
   private airportMetroWorld: ReturnType<typeof buildAirportMetroWorld>;
@@ -561,6 +654,9 @@ export class DreamlineEngine {
   private perfJetSkiState: JetSkiState = createInitialJetSkiState('perf_green');
   private dirtBikeState: DirtBike49ccState = createInitialDirtBikeState();
   private dirtBikeManualRev = false;
+  private dirtBikeManualWheelie = false;
+  private bicycleManualWheelie = false;
+  private bicycleWheelieAngle = 0;
   private hoverGliderState: HoverGliderState = createInitialHoverGliderState();
   private cameraPerspective: CameraPerspectiveMode = 'chase';
   private wildlifeActors: WildlifeActorState[] = createInitialWildlifeEcosystem();
@@ -573,6 +669,12 @@ export class DreamlineEngine {
   // 3D Heroes, Armoured Batmobile, Secret Underground Vault, Submarine, Snowman Rescue & Snowman Multi-Transport Taxi
   private heroState: ActiveHeroRuntimeState = createInitialHeroRuntimeState();
   private batmobileState: BatmobileState = createInitialBatmobileState();
+  private aetheriaV01State: AetheriaV01State = createInitialAetheriaV01State();
+  private aetheriaBoostActive = false;
+  private dinoSanctuaryState: DinoSanctuaryState = createInitialDinoSanctuaryState();
+  private dynamicClimateState: DynamicClimateState = createInitialDynamicClimateState();
+  private readonly oceanSurfaceFogCol = new THREE.Color();
+  private readonly oceanSurfaceSkyCol = new THREE.Color();
   private homeVaultState: HomeVaultState = createInitialHomeVaultState();
   private submarineState: SubmarineState = createInitialSubmarineState();
   private submarineDiveHold = 0; // -1 rise, 0 hold, +1 dive
@@ -747,9 +849,11 @@ export class DreamlineEngine {
   private filteredDt = 1 / 60;
   private photoFov = 48;
   private screenTouch: ScreenTouchState = createInitialScreenTouchState();
+  private pointerLocked = false;
+  private pointerLockBuffer: PointerLockMouseBuffer = createInitialPointerLockMouseBuffer();
 
   private get isDragging(): boolean {
-    return this.screenTouch.cameraPointerId !== null;
+    return this.pointerLocked || this.screenTouch.cameraPointerId !== null;
   }
 
   // Discovery & notices
@@ -850,11 +954,10 @@ export class DreamlineEngine {
     this.rimLight.position.set(55, 28, 65);
     this.scene.add(this.rimLight);
 
-    // Optional GPU MSAA 4x EffectComposer + Selective UnrealBloomPass for High/Ultra graphics!
+    // Selective UnrealBloomPass for High/Ultra night/twilight glow (half-float RT without 4x MSAA fill-rate penalty)
     if (!this.isSoftwareGl) {
       const rt = new THREE.WebGLRenderTarget(width, height, {
         type: THREE.HalfFloatType,
-        samples: 4,
       });
       this.composerRenderTarget = rt;
       this.composer = new EffectComposer(this.renderer, rt);
@@ -886,6 +989,13 @@ export class DreamlineEngine {
     this.regionsWorld = buildRegionsWorld(this.textures);
     this.scene.add(this.regionsWorld.group);
 
+    this.adventureSkyBridgeWorld = buildAdventureSkyBridgeWorld();
+    this.scene.add(this.adventureSkyBridgeWorld.group);
+
+    this.undergroundRoadWorld = buildUndergroundRoadWorld();
+    this.scene.add(this.undergroundRoadWorld.surfacePortalsGroup);
+    this.scene.add(this.undergroundRoadWorld.tunnelInteriorGroup);
+
     this.vehiclesWorld = buildVehiclesWorld(this.textures);
     this.scene.add(this.vehiclesWorld.group);
 
@@ -896,12 +1006,20 @@ export class DreamlineEngine {
     this.scene.add(this.peopleSystem.group);
 
     this.dinosaurIslandWorld = buildDinosaurIslandWorld(this.isSoftwareGl);
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      0,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
     this.scene.add(this.dinosaurIslandWorld.group);
 
     this.firefliesWorld = buildFirefliesWorld(720);
     this.scene.add(this.firefliesWorld.group);
 
     this.wildlifeWorld = buildWildlifeWorld();
+    this.wildlifeWorld.group.visible = false;
     this.scene.add(this.wildlifeWorld.group);
 
     this.birdFlockingWorld = buildBirdFlockingWorld(this.playerX, this.playerZ, this.season);
@@ -998,6 +1116,11 @@ export class DreamlineEngine {
     this.batmobileWorld.group.visible = !this.batmobileState.inVault;
     this.scene.add(this.batmobileWorld.group);
 
+    this.aetheriaV01World = buildAetheriaV01World(this.isSoftwareGl);
+    this.aetheriaV01World.sync(this.aetheriaV01State, 0, 0.016, false);
+    this.aetheriaV01World.group.visible = !this.aetheriaV01State.inVault;
+    this.scene.add(this.aetheriaV01World.group);
+
     this.heroVfxWorld = createHeroVfxSystem3D();
     this.scene.add(this.heroVfxWorld.group);
 
@@ -1036,10 +1159,12 @@ export class DreamlineEngine {
     });
 
     this.wildlifeEcosystemWorld = createWildlifeEcosystemWorld(this.wildlifeActors, !this.isSoftwareGl);
+    this.wildlifeEcosystemWorld.root.visible = false;
     this.scene.add(this.wildlifeEcosystemWorld.root);
 
     this.underwaterOceanWorld = buildUnderwaterOceanWorld3D();
     this.scene.add(this.underwaterOceanWorld.root);
+    this.scene.add(this.underwaterOceanWorld.surfaceIceGroup);
 
     this.playerLanternRig = createPlayerLanternRig(this.scene, this.isSoftwareGl);
 
@@ -1085,6 +1210,7 @@ export class DreamlineEngine {
       this.orangeHeliWorld.interactable,
       this.vehicleGarageWorld.interactable,
       this.dinosaurIslandWorld.gateInteractable,
+      this.dinosaurIslandWorld.northGateInteractable,
     ];
 
     this.audio = new DreamlineAudio();
@@ -1113,18 +1239,74 @@ export class DreamlineEngine {
     });
     this.companionRig.setPose(this.companionState, 0);
 
-    // Collect all local PointLight/SpotLight nodes once for fast distance-based shader budgeting (<= 4 active!)
+    // Collect all local PointLight nodes once and permanently disable SpotLights (NUM_SPOT_LIGHTS = 0)
+    // Maintain an invariant count of exactly 2 visible PointLights so Three.js NEVER recompiles GLSL shaders during movement or vehicle selection!
     this.sceneLocalLights = [];
     this.scene.traverse((obj) => {
-      if (obj instanceof THREE.PointLight || obj instanceof THREE.SpotLight) {
+      if (obj instanceof THREE.SpotLight) {
+        obj.visible = false;
+      } else if (obj instanceof THREE.PointLight) {
         this.sceneLocalLights.push(obj);
       }
     });
+    for (let i = 0; i < 2; i++) {
+      const fallbackLight = new THREE.PointLight(0x000000, 0, 1);
+      fallbackLight.userData = { isFallbackPadLight: true };
+      this.scene.add(fallbackLight);
+      this.sceneLocalLights.push(fallbackLight);
+    }
     this.updateLocalLightBudget();
 
     if (!this.isSoftwareGl) {
+      // Pre-compile all vehicle, rider, hero, dinosaur island, wildlife, and underground vault materials with the exact invariant light count (2 PointLights, 0 SpotLights)
+      const prevHeroVis = this.heroRig.group.visible;
+      const prevBatVis = this.batmobileWorld.group.visible;
+      const prevVaultVis = this.homeVaultWorld.chamberGroup.visible;
+      const prevDinoVis = this.dinosaurIslandWorld.group.visible;
+      const prevWildVis = this.wildlifeEcosystemWorld.root.visible;
+      this.heroRig.group.visible = true;
+      this.batmobileWorld.group.visible = true;
+      this.homeVaultWorld.chamberGroup.visible = true;
+      this.dinosaurIslandWorld.group.visible = true;
+      this.wildlifeEcosystemWorld.root.visible = true;
+      this.expeditionVehiclesWorld.update({
+        dt: 0.016,
+        elapsed: 0,
+        jeep: this.safariJeepState,
+        vtol: this.vtolState,
+        sportJetSki: this.sportJetSkiState,
+        perfJetSki: this.perfJetSkiState,
+        dirtBike: this.dirtBikeState,
+        dirtBikeOccupied: true,
+        dirtBikeHideRider: false,
+        hoverGlider: this.hoverGliderState,
+        hoverGliderOccupied: true,
+        hoverGliderHideRider: false,
+      });
+      this.updateLocalLightBudget();
       this.renderer.compile(this.scene, this.camera);
+      this.heroRig.group.visible = prevHeroVis;
+      this.batmobileWorld.group.visible = prevBatVis;
+      this.homeVaultWorld.chamberGroup.visible = prevVaultVis;
+      this.dinosaurIslandWorld.group.visible = prevDinoVis;
+      this.wildlifeEcosystemWorld.root.visible = prevWildVis;
+      this.expeditionVehiclesWorld.update({
+        dt: 0.016,
+        elapsed: 0,
+        jeep: this.safariJeepState,
+        vtol: this.vtolState,
+        sportJetSki: this.sportJetSkiState,
+        perfJetSki: this.perfJetSkiState,
+        dirtBike: this.dirtBikeState,
+        dirtBikeOccupied: false,
+        dirtBikeHideRider: false,
+        hoverGlider: this.hoverGliderState,
+        hoverGliderOccupied: false,
+        hoverGliderHideRider: false,
+      });
+      this.updateLocalLightBudget();
     }
+    this.container.dataset.smoothMotion = 'active';
 
     this.bindEvents();
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -1139,7 +1321,8 @@ export class DreamlineEngine {
     const lights = this.sceneLocalLights;
     if (lights.length === 0) return;
 
-    const maxActive = 3;
+    // Keep an invariant count of exactly 2 visible PointLights so NUM_POINT_LIGHTS is locked at 2 across the entire session (zero shader recompilation!)
+    const targetActive = 2;
     const candidates: Array<{
       light: THREE.PointLight | THREE.SpotLight;
       distSq: number;
@@ -1148,11 +1331,6 @@ export class DreamlineEngine {
 
     for (let i = 0; i < lights.length; i++) {
       const light = lights[i];
-      if (light.intensity <= 0.02) {
-        light.visible = false;
-        continue;
-      }
-      // Verify ancestor chain is visible (skip lights inside culled/hidden world groups)
       let ancestorVisible = true;
       let p = light.parent;
       while (p) {
@@ -1167,11 +1345,17 @@ export class DreamlineEngine {
         continue;
       }
 
+      if (Boolean(light.userData?.isFallbackPadLight) || light.intensity <= 0.02) {
+        candidates.push({ light, distSq: 1e12 + i, priority: 3 });
+        continue;
+      }
+
       const isPlayerLantern = Boolean(light.userData?.isPlayerLantern);
       const isTrainLight = Boolean(light.userData?.isTrainLight);
-      light.getWorldPosition(_tmpLightPos);
-      const dx = _tmpLightPos.x - this.playerX;
-      const dz = _tmpLightPos.z - this.playerZ;
+      const lx = isPlayerLantern ? this.playerX : isTrainLight ? this.trainState.worldX : light.position.x;
+      const lz = isPlayerLantern ? this.playerZ : isTrainLight ? this.trainState.worldZ : light.position.z;
+      const dx = lx - this.playerX;
+      const dz = lz - this.playerZ;
       const distSq = dx * dx + dz * dz;
       const maxRange = this.inUndergroundCave
         ? 135
@@ -1180,24 +1364,14 @@ export class DreamlineEngine {
         : isTrainLight
         ? 195
         : Math.max((light.distance || 24) * 2.2, 54);
-      if (distSq > maxRange * maxRange) {
-        light.visible = false;
-        continue;
-      }
-      const priority = isPlayerLantern ? 0 : 1;
+      const inRange = distSq <= maxRange * maxRange;
+      const priority = !inRange ? 2 : isPlayerLantern ? 0 : 1;
       candidates.push({ light, distSq, priority });
-    }
-
-    if (candidates.length <= maxActive) {
-      for (let i = 0; i < candidates.length; i++) {
-        candidates[i].light.visible = true;
-      }
-      return;
     }
 
     candidates.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.distSq - b.distSq));
     for (let i = 0; i < candidates.length; i++) {
-      candidates[i].light.visible = i < maxActive;
+      candidates[i].light.visible = i < targetActive;
     }
   }
 
@@ -1211,7 +1385,9 @@ export class DreamlineEngine {
       dynamicDprScale: this.dynamicDprScale,
     });
     const clampedDpr = Math.max(0.6, profile.pixelRatio);
-    this.renderer.setPixelRatio(clampedDpr);
+    if (Math.abs(this.renderer.getPixelRatio() - clampedDpr) > 0.01) {
+      this.renderer.setPixelRatio(clampedDpr);
+    }
     this.renderer.shadowMap.enabled = profile.shadowsEnabled;
     this.renderer.shadowMap.type = profile.softShadows
       ? THREE.PCFSoftShadowMap
@@ -1245,7 +1421,9 @@ export class DreamlineEngine {
 
     this.postProcessingEnabled = Boolean(this.composer && profile.bloomEnabled);
     if (this.composer && this.bloomPass) {
-      this.composer.setPixelRatio(clampedDpr);
+      if (Math.abs(this.renderer.getPixelRatio() - clampedDpr) > 0.01) {
+        this.composer.setPixelRatio(clampedDpr);
+      }
       this.bloomPass.strength = profile.bloomBaseStrength;
       this.bloomPass.radius = profile.bloomRadius;
       this.bloomPass.threshold = profile.bloomThreshold;
@@ -1254,7 +1432,11 @@ export class DreamlineEngine {
   }
 
   private renderSceneFrame(): void {
-    if (this.postProcessingEnabled && this.composer && this.bloomPass) {
+    const nightDarkness = this.timeHours < 6.4 || this.timeHours > 18.4 ? 1 : 0;
+    const inInterior = this.homeVaultState.inVault || this.inUndergroundMetro || this.inUndergroundCave;
+    // Only invoke multi-pass bloom composer at sunset/night or inside glowing underground chambers;
+    // during bright daytime render directly with hardware antialiasing for maximum 60 FPS throughput!
+    if (this.postProcessingEnabled && this.composer && this.bloomPass && (nightDarkness > 0 || inInterior)) {
       const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
       const profile = resolveGraphicsProfile({
         quality: this.settings.graphicsQuality,
@@ -1263,12 +1445,7 @@ export class DreamlineEngine {
         resolutionScale: this.settings.resolutionScale,
         dynamicDprScale: this.dynamicDprScale,
       });
-      const nightDarkness = this.timeHours < 6.2 || this.timeHours > 18.8 ? 1 : 0;
-      this.bloomPass.strength = computeDynamicBloomStrength(
-        profile,
-        nightDarkness,
-        this.homeVaultState.inVault || this.inUndergroundMetro || this.inUndergroundCave
-      );
+      this.bloomPass.strength = computeDynamicBloomStrength(profile, nightDarkness, inInterior);
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
@@ -1290,8 +1467,12 @@ export class DreamlineEngine {
 
   private renderImmediate(): void {
     if (this.disposed) return;
-    this.updateSimulation(0.001);
-    this.renderSceneFrame();
+    this.lastFrameMs = performance.now();
+    this.updateCamera(0.016, true);
+    if (this.isSoftwareGl) {
+      this.updateSimulation(0.001);
+      this.renderSceneFrame();
+    }
   }
 
   private speakCompanion(
@@ -1413,6 +1594,10 @@ export class DreamlineEngine {
     if (this.mode === 'title') return;
 
     if (code === 'Escape') {
+      if (this.pointerLocked) {
+        this.exitPointerLock();
+        return;
+      }
       e.preventDefault();
       if (this.mode === 'playing') {
         this.callbacks.onModeChangeRequest('paused');
@@ -1435,6 +1620,11 @@ export class DreamlineEngine {
     }
 
     if (code === 'KeyC' && (this.mode === 'playing' || this.mode === 'camera')) {
+      // Allow holding C to dive underwater smoothly when swimming on foot!
+      if (this.mode === 'playing' && this.isSwimming && this.activeVehicle === 'none') {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
       const isExpeditionRide =
         this.activeVehicle === 'safari_jeep' ||
@@ -1483,7 +1673,7 @@ export class DreamlineEngine {
         this.fireDinosaurAk47();
         return;
       }
-      if (code === 'KeyQ' && this.activeVehicle === 'none' && this.heroState.activeHeroId) {
+      if (code === 'KeyQ' && this.activeVehicle === 'none' && this.heroState.activeHeroId && !this.isSwimming) {
         e.preventDefault();
         this.triggerHeroPrimaryPower();
         return;
@@ -1571,10 +1761,20 @@ export class DreamlineEngine {
           this.toggleBatmobileCanopy();
           return;
         }
+        if (this.activeVehicle === 'aetheria_v01') {
+          e.preventDefault();
+          this.toggleAetheriaDoors();
+          return;
+        }
       }
       if (code === 'KeyC') {
         e.preventDefault();
         this.cycleCameraPerspective();
+        return;
+      }
+      if (code === 'KeyF' && this.activeVehicle === 'aetheria_v01') {
+        e.preventDefault();
+        this.toggleAetheriaFlightMode();
         return;
       }
       if (code === 'KeyF' && this.activeVehicle !== 'vtol_aircraft') {
@@ -1650,11 +1850,33 @@ export class DreamlineEngine {
           this.cycleBatmobileCamera();
           return;
         }
+        if (this.activeVehicle === 'aetheria_v01') {
+          e.preventDefault();
+          this.cameraPerspective = this.cameraPerspective === 'cockpit' ? 'chase' : 'cockpit';
+          this.showNotice(
+            this.cameraPerspective === 'cockpit'
+              ? 'AETHERIA V-01 · Cockpit POV (Holographic HUD & Yoke)'
+              : 'AETHERIA V-01 · Exterior Chase Camera'
+          );
+          this.emitHudSnapshot();
+          return;
+        }
         if (this.activeVehicle === 'none' && this.heroState.activeHeroId) {
           e.preventDefault();
           this.cycleActiveHeroOutfit();
           return;
         }
+      }
+      // User-configurable vehicle spawn hotkeys (K, B, or any assigned letter A-Z!)
+      const customHotkeyVehicleId = this.vehicleHotkeys[code];
+      if (customHotkeyVehicleId) {
+        e.preventDefault();
+        const entry = getCatalogueVehicleById(customHotkeyVehicleId);
+        this.spawnCatalogueVehicle(customHotkeyVehicleId, true);
+        if (!this.inUndergroundRoad || isVehicleAllowedInUndergroundRoad(customHotkeyVehicleId)) {
+          this.showNotice(`Hotkey [${formatHotkeyLetter(code)}] -> Summoned ${entry.name}!`);
+        }
+        return;
       }
       if (code === 'KeyN') {
         e.preventDefault();
@@ -1715,10 +1937,84 @@ export class DreamlineEngine {
     this.keysHeld.delete(e.code);
   };
 
+  private requestCanvasPointerLock(): void {
+    if (typeof document === 'undefined') return;
+    if (this.mode !== 'playing' && this.mode !== 'camera') return;
+    const dom = this.renderer.domElement as HTMLElement & {
+      requestPointerLock?: (options?: { unadjustedMovement?: boolean }) => Promise<void> | void;
+    };
+    if (!dom || typeof dom.requestPointerLock !== 'function') return;
+    if (document.pointerLockElement === dom) return;
+    try {
+      const maybePromise = dom.requestPointerLock({ unadjustedMovement: true });
+      if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+        (maybePromise as Promise<void>).catch(() => {
+          try {
+            dom.requestPointerLock?.();
+          } catch {
+            // Ignore iframe/browser security rejection and fall back to drag orbit
+          }
+        });
+      }
+    } catch {
+      try {
+        dom.requestPointerLock();
+      } catch {
+        // Ignore if pointer lock is disallowed
+      }
+    }
+  }
+
+  private exitPointerLock(): void {
+    if (typeof document === 'undefined') return;
+    const dom = this.renderer?.domElement;
+    if (document.pointerLockElement === dom && typeof document.exitPointerLock === 'function') {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Ignore
+      }
+    }
+    this.pointerLocked = false;
+    this.pointerLockBuffer.accumDx = 0;
+    this.pointerLockBuffer.accumDy = 0;
+    this.pointerLockBuffer.eventCount = 0;
+    if (this.container) {
+      this.container.dataset.pointerLocked = 'false';
+    }
+  }
+
+  private onPointerLockChange = () => {
+    const dom = this.renderer?.domElement;
+    const locked = typeof document !== 'undefined' && document.pointerLockElement === dom;
+    this.pointerLocked = locked;
+    this.pointerLockBuffer.accumDx = 0;
+    this.pointerLockBuffer.accumDy = 0;
+    this.pointerLockBuffer.eventCount = 0;
+    if (this.container) {
+      this.container.dataset.pointerLocked = locked ? 'true' : 'false';
+    }
+    if (locked) {
+      this.showNotice('Mouse Look Locked · Move mouse to look around · Press Esc to show cursor');
+    }
+  };
+
   private onPointerDown = (e: PointerEvent) => {
     this.audio.unlock();
     if (this.mode !== 'playing' && this.mode !== 'camera' && this.mode !== 'exhibition_vehicle') return;
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+    // On PC/Laptop mouse click directly on the 3D canvas: engage HTML5 Pointer Lock
+    // so the cursor disappears and free mouse movement rotates the 3D screen smoothly!
+    if (
+      e.pointerType === 'mouse' &&
+      e.button === 0 &&
+      (this.mode === 'playing' || this.mode === 'camera') &&
+      !this.pointerLocked
+    ) {
+      this.requestCanvasPointerLock();
+    }
+
     const res = beginScreenPointer(this.screenTouch, {
       pointerId: e.pointerId,
       pointerType: e.pointerType,
@@ -1735,6 +2031,18 @@ export class DreamlineEngine {
 
   private onPointerMove = (e: PointerEvent) => {
     if (this.mode !== 'playing' && this.mode !== 'camera' && this.mode !== 'exhibition_vehicle') return;
+
+    // 1. PC Free Mouse Look (HTML5 Pointer Lock active): buffer raw movementX / movementY deltas
+    //    and consume once per animation frame inside updateCamera() to prevent 1000Hz polling stutter!
+    if (
+      this.pointerLocked &&
+      (e.pointerType === 'mouse' || typeof document !== 'undefined' && document.pointerLockElement === this.renderer.domElement)
+    ) {
+      accumulatePointerLockDelta(this.pointerLockBuffer, e.movementX || 0, e.movementY || 0);
+      return;
+    }
+
+    // 2. Touch / Click-and-Drag Orbit fallback (mobile & unlocked cursor)
     if (e.pointerId !== this.screenTouch.movePointerId && e.pointerId !== this.screenTouch.cameraPointerId) {
       return;
     }
@@ -1756,7 +2064,7 @@ export class DreamlineEngine {
 
   private isLookToFlyActive(): boolean {
     return (
-      (this.activeVehicle === 'none' && this.heroState.isFlying) ||
+      (this.activeVehicle === 'none' && (this.heroState.isFlying || this.isSwimming)) ||
       this.activeVehicle === 'hover_glider' ||
       this.activeVehicle === 'vtol_aircraft' ||
       this.activeVehicle === 'orange_heli' ||
@@ -1783,6 +2091,7 @@ export class DreamlineEngine {
   };
 
   private onWindowBlur = () => {
+    this.exitPointerLock();
     this.keysHeld.clear();
     this.joyRight = 0;
     this.joyForward = 0;
@@ -1804,6 +2113,9 @@ export class DreamlineEngine {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onWindowBlur);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    }
     const dom = this.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
@@ -1816,6 +2128,9 @@ export class DreamlineEngine {
   public setMode(mode: GameMode): void {
     const prev = this.mode;
     this.mode = mode;
+    if (mode !== 'playing' && mode !== 'camera') {
+      this.exitPointerLock();
+    }
     this.keysHeld.clear();
     this.joyRight = 0;
     this.joyForward = 0;
@@ -1903,22 +2218,26 @@ export class DreamlineEngine {
     const desiredZ = this.playerZ + rawDirZ;
     const groundAtCam = this.homeVaultState.inVault
       ? VAULT_FLOOR_Y
-      : this.inUndergroundMetro
-        ? getUndergroundMetroFloorY(desiredX, desiredZ)
-        : this.inUndergroundCave
-          ? getCaveFloorHeightAt(desiredX, desiredZ)
-          : walkableHeightWithFloor(desiredX, desiredZ, this.playerY);
+      : this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y
+        : this.inUndergroundMetro
+          ? getUndergroundMetroFloorY(desiredX, desiredZ)
+          : this.inUndergroundCave
+            ? getCaveFloorHeightAt(desiredX, desiredZ)
+            : walkableHeightWithFloor(desiredX, desiredZ, this.playerY);
     const rawSafeY = Math.max(
       focusY + Math.sin(this.camPitch) * effDist + 0.35 * metrics.cameraDistanceMultiplier,
-      groundAtCam + (this.homeVaultState.inVault ? 0.9 : metrics.cameraGroundClearance)
+      groundAtCam + (this.homeVaultState.inVault || this.inUndergroundRoad ? 0.9 : metrics.cameraGroundClearance)
     );
     const safeY = this.homeVaultState.inVault
       ? Math.min(VAULT_CEILING_Y - 1.0, rawSafeY)
-      : this.inUndergroundMetro
-        ? Math.min(METRO_FLOOR_Y + 9.2, rawSafeY)
-        : this.inUndergroundCave
-          ? Math.min(CAVE_FLOOR_Y + 9.0, rawSafeY)
-          : rawSafeY;
+      : this.inUndergroundRoad
+        ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.85, rawSafeY)
+        : this.inUndergroundMetro
+          ? Math.min(METRO_FLOOR_Y + 9.2, rawSafeY)
+          : this.inUndergroundCave
+            ? Math.min(CAVE_FLOOR_Y + 9.0, rawSafeY)
+            : rawSafeY;
     this.camera.position.set(desiredX, safeY, desiredZ);
     _camCurrentLook.set(this.playerX, focusY, this.playerZ);
     this.camera.lookAt(_camCurrentLook);
@@ -2045,8 +2364,82 @@ export class DreamlineEngine {
     this.regionsWorld.setOceanTheme(themeId);
   }
 
-  public setWeather(weather: WeatherType): void {
+  public setMultiOceanMode(enabled: boolean): void {
+    this.regionsWorld.setMultiOceanMode(enabled);
+  }
+
+  public setAutoRainClimate(enabled: boolean): void {
+    setDynamicClimateEnabled(this.dynamicClimateState, enabled);
+    this.showNotice(
+      enabled
+        ? 'Auto Rain Climate ON · Natural rain showers & polar squalls will roll in periodically'
+        : 'Auto Rain Climate OFF · Weather stays at your chosen preset'
+    );
+    this.emitHudSnapshot();
+  }
+
+  public stopSnowmanRescue(disableAuto = true): void {
+    const wasRiding =
+      this.snowmanRescueState.phase === 'boarding' ||
+      this.snowmanRescueState.phase === 'transporting';
+    this.snowmanRescueState = stopOceanSnowmanRescue(this.snowmanRescueState, disableAuto);
+    this.container.dataset.snowmanRescuePhase = this.snowmanRescueState.phase;
+    this.container.dataset.oceanSwimSeconds = '0.0';
+    if (wasRiding && isOceanAt(this.playerX, this.playerZ)) {
+      this.isSwimming = true;
+      this.playerY = Math.max(WATER_LEVEL - 0.35, walkableHeightAt(this.playerX, this.playerZ));
+    }
+    this.audio.playDoorChime();
+    this.showNotice(
+      disableAuto
+        ? 'Rescue Snowman Stopped · Auto ocean rescue disabled — swim & dive freely!'
+        : 'Rescue Snowman Cancelled — continuing your ocean swim!'
+    );
+    this.emitHudSnapshot();
+  }
+
+  public setSnowmanRescueEnabled(enabled: boolean): void {
+    if (!enabled) {
+      this.stopSnowmanRescue(true);
+      return;
+    }
+    this.snowmanRescueState = setOceanSnowmanRescueEnabled(this.snowmanRescueState, true);
+    this.container.dataset.snowmanRescuePhase = this.snowmanRescueState.phase;
+    this.audio.playDoorChime();
+    this.showNotice('Rescue Snowman Enabled · Jet Ski Snowman will assist after 30s in open ocean');
+    this.emitHudSnapshot();
+  }
+
+  public teleportToOceanBiome(biomeId: OceanBiomeId): void {
+    const spec = OCEAN_BIOMES[biomeId];
+    if (!spec) return;
     this.audio.unlock();
+    this.regionsWorld.setMultiOceanMode(true);
+    this.submarineState = {
+      ...this.submarineState,
+      x: spec.exploreX,
+      y: WATER_LEVEL - 0.65,
+      z: spec.exploreZ,
+      heading: biomeId === 'arctic_ice_sea' ? 0.15 : biomeId === 'deep_trench' ? Math.PI * 0.45 : Math.PI * 0.3,
+      speed: 0,
+      pitch: 0,
+      submerged: false,
+      depth: 0.65,
+      searchlightOn: true,
+    };
+    this.boardSubmarine();
+    this.showNotice(
+      `${spec.name} · ${spec.subtitle} — Press [Ctrl]/[X] to dive & explore underwater!`
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public setWeather(weather: WeatherType, isAuto = false): void {
+    if (!isAuto) {
+      this.audio.unlock();
+      notifyManualWeatherPick(this.dynamicClimateState);
+    }
     this.weather = weather;
     this.extremeWeatherState = primeExtremeWeatherOnSelect(
       this.extremeWeatherState,
@@ -2059,17 +2452,19 @@ export class DreamlineEngine {
     if (this.extremeWeatherState.tsunamiRoarTriggered) {
       this.audio.playTsunamiRoar();
     }
-    const label = WEATHER_LABELS[weather];
-    if (weather === 'flood') {
-      this.showNotice(`Flood (${label.jp}) · Valley waters rising — swim across flooded streets!`);
-    } else if (weather === 'tsunami') {
-      this.showNotice(`Tsunami (${label.jp}) · Giant ocean wave wall surging across the coast & valley!`);
-    } else if (weather === 'ferocious_rain') {
-      this.showNotice(`Ferocious Rain (${label.jp}) · Intense monsoon storm with rapid lightning & thunder!`);
-    } else if (weather === 'thunderstorm') {
-      this.showNotice(`Thunder Rain (${label.jp}) · Heavy storm rain with forked lightning & rolling thunder!`);
-    } else if (weather === 'heavy_rain') {
-      this.showNotice(`Heavy Rain (${label.jp}) · Dense pouring rainfall across the valley!`);
+    if (!isAuto) {
+      const label = WEATHER_LABELS[weather];
+      if (weather === 'flood') {
+        this.showNotice(`Flood (${label.jp}) · Valley waters rising — swim across flooded streets!`);
+      } else if (weather === 'tsunami') {
+        this.showNotice(`Tsunami (${label.jp}) · Giant ocean wave wall surging across the coast & valley!`);
+      } else if (weather === 'ferocious_rain') {
+        this.showNotice(`Ferocious Rain (${label.jp}) · Intense monsoon storm with rapid lightning & thunder!`);
+      } else if (weather === 'thunderstorm') {
+        this.showNotice(`Thunder Rain (${label.jp}) · Heavy storm rain with forked lightning & rolling thunder!`);
+      } else if (weather === 'heavy_rain') {
+        this.showNotice(`Heavy Rain (${label.jp}) · Dense pouring rainfall across the valley!`);
+      }
     }
     this.firefliesWorld.snapVisibility(this.timeHours, this.weather);
     this.renderImmediate();
@@ -2141,10 +2536,429 @@ export class DreamlineEngine {
     this.emitHudSnapshot();
   }
 
-  public callMobileBus(destination: BusRideDestination): void {
+  public setVehicleHotkeys(map: VehicleHotkeyMap): void {
+    this.vehicleHotkeys = { ...map };
+  }
+
+  public callTrainToPlayer(): void {
     this.audio.unlock();
     if (this.inUndergroundCave) {
       this.exitUndergroundCave(this.lastCaveEntranceId);
+    }
+    if (this.inUndergroundRoad) {
+      this.exitUndergroundRoad();
+    }
+    const targetT = findClosestSplineT(this.playerX, this.playerZ);
+    const trackPt = sampleRailway(targetT);
+    const distFromTrack = Math.hypot(this.playerX - trackPt.x, this.playerZ - trackPt.z);
+    const regionLabel =
+      trackPt.gradeType === 'sky_bridge'
+        ? 'Grand Sky Adventure Bridge'
+        : trackPt.gradeType === 'elevated'
+          ? 'Elevated Sky Viaduct'
+          : trackPt.gradeType === 'subway_tunnel'
+            ? 'Metro Subway Tunnel'
+            : 'Nearest Railway Track';
+
+    this.trainDriverMode = false;
+    this.trainCruiseActive = false;
+    this.prevTrainCallArrived = false;
+    this.trainState = callTrainToTrackPosition(
+      this.trainState,
+      this.playerX,
+      this.playerZ,
+      regionLabel
+    );
+    if (distFromTrack > 14) {
+      this.setNavigationTarget({
+        id: 'called_train_pickup',
+        label: `Train Pickup (${regionLabel})`,
+        tamilLabel: 'ரயில் வருகை இடம்',
+        x: trackPt.x,
+        z: trackPt.z,
+      });
+    }
+    this.audio.playDistantTrainHorn(0.92);
+    this.audio.playStationChime();
+    this.showNotice(
+      `Dreamline Express DL-402 dispatched to your track (${regionLabel}) · Stopping right beside you!`
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public enterUndergroundRoad(
+    portalId?: UndergroundPortalId,
+    destinationPortalId?: UndergroundPortalId
+  ): void {
+    this.audio.unlock();
+    if (!isVehicleAllowedInUndergroundRoad(this.activeVehicle)) {
+      this.showNotice(
+        'Water vehicles cannot enter the Underground Path — use any Land, Rail, or Air vehicle!'
+      );
+      return;
+    }
+    if (this.inUndergroundCave) {
+      this.exitUndergroundCave(this.lastCaveEntranceId);
+    }
+    if (this.inUndergroundMetro || this.homeVaultState.inVault) {
+      this.homeVaultState = { ...this.homeVaultState, inVault: false, elevatorPhase: 'idle' };
+      this.inUndergroundMetro = false;
+    }
+
+    const portal = portalId
+      ? getUndergroundPortalById(portalId)
+      : getNearestUndergroundPortal(this.playerX, this.playerZ);
+
+    this.inUndergroundRoad = true;
+    this.undergroundPortalCooldown = 2.6;
+    this.isSwimming = false;
+    this.isSitting = false;
+
+    const ux = portal.undergroundX;
+    const uz = portal.undergroundZ;
+    const uy = UNDERGROUND_ROAD_FLOOR_Y;
+    const uh = portal.undergroundHeading;
+
+    this.playerX = ux;
+    this.playerY = uy;
+    this.playerZ = uz;
+    this.playerHeading = uh;
+    this.playerVx = 0;
+    this.playerVz = 0;
+
+    // Seamlessly transition ANY Land, Rail, or Air vehicle into its Underground Path corridor!
+    if (this.activeVehicle === 'train') {
+      this.trainDriverMode = true;
+      this.undergroundRailState = createUndergroundRailState(portal.id);
+      this.trainState = {
+        ...this.trainState,
+        worldX: this.undergroundRailState.x,
+        worldZ: this.undergroundRailState.z,
+        heading: this.undergroundRailState.heading,
+        speed: 0,
+        speedKmh: 0,
+        phase: 'cruising',
+        doorOpen: 0,
+      };
+      this.playerX = this.undergroundRailState.x;
+      this.playerY = uy + 1.6;
+      this.playerZ = this.undergroundRailState.z;
+      this.playerHeading = this.undergroundRailState.heading;
+      this.trainRig.group.visible = true;
+    } else if (this.activeVehicle === 'airliner') {
+      const airY = uy + 9.2;
+      this.airlinerState = {
+        ...this.airlinerState,
+        x: ux,
+        y: airY,
+        z: uz,
+        heading: uh,
+        pitch: 0,
+        roll: 0,
+        speed: Math.min(28, Math.max(12, this.airlinerState.speed)),
+        speedKmh: Math.round(Math.min(28, Math.max(12, this.airlinerState.speed)) * 3.6),
+        altitudeM: airY - uy,
+        onGround: false,
+      };
+      this.playerY = airY + 2.4;
+      this.airportMetroWorld.airlinerGroup.visible = true;
+    } else if (this.activeVehicle === 'sky_explorer') {
+      const skyY = uy + 7.2;
+      this.skyExplorerState = {
+        ...this.skyExplorerState,
+        x: ux,
+        y: skyY,
+        z: uz,
+        heading: uh,
+        forwardSpeed: 0,
+        verticalSpeed: 0,
+        pitch: 0,
+        roll: 0,
+        altitudeM: skyY - uy,
+      };
+      this.playerY = skyY;
+      this.skyExplorerWorld.group.visible = true;
+    } else if (this.activeVehicle === 'orange_heli') {
+      const heliY = uy + 7.2;
+      this.orangeHeliState = {
+        ...this.orangeHeliState,
+        x: ux,
+        y: heliY,
+        z: uz,
+        heading: uh,
+        forwardSpeed: 0,
+        verticalSpeed: 0,
+        pitch: 0,
+        roll: 0,
+        altitudeM: heliY - uy,
+      };
+      this.playerY = heliY;
+      this.orangeHeliWorld.group.visible = true;
+    } else if (this.activeVehicle === 'vtol_aircraft') {
+      const vtolY = uy + 6.8;
+      this.vtolState = {
+        ...this.vtolState,
+        x: ux,
+        y: vtolY,
+        z: uz,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        heading: uh,
+        pitch: 0,
+        roll: 0,
+        aglM: vtolY - uy,
+        onGround: false,
+      };
+      this.playerY = vtolY;
+      this.expeditionVehiclesWorld.root.visible = true;
+    } else if (this.activeVehicle === 'safari_jeep') {
+      this.safariJeepState = { ...this.safariJeepState, x: ux, y: uy, z: uz, heading: uh, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'dirt_bike_49cc') {
+      this.dirtBikeState = { ...this.dirtBikeState, x: ux, y: uy, z: uz, heading: uh, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'hover_glider') {
+      this.hoverGliderState = { ...this.hoverGliderState, x: ux, y: uy + 1.2, z: uz, heading: uh, vx: 0, vz: 0, speed: 0 };
+      this.playerY = uy + 1.2;
+    } else if (this.activeVehicle === 'batmobile') {
+      this.batmobileState = { ...this.batmobileState, x: ux, y: uy, z: uz, heading: uh, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'aetheria_v01') {
+      const keepFlight = this.aetheriaV01State.mode === 'flight' || this.aetheriaV01State.flightMorph > 0.5;
+      const aethY = keepFlight ? uy + 6.5 : uy;
+      this.aetheriaV01State = {
+        ...this.aetheriaV01State,
+        x: ux,
+        y: aethY,
+        z: uz,
+        heading: uh,
+        speed: 0,
+        speedKmh: 0,
+        mode: keepFlight ? 'flight' : 'ground',
+        flightMorph: keepFlight ? 1 : 0,
+        doorsOpen: false,
+        pitch: 0,
+        roll: 0,
+      };
+      this.playerY = aethY + 0.85;
+    } else if (this.activeVehicle === 'camper') {
+      this.camperState = { ...this.camperState, x: ux, z: uz, heading: uh, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'safari_car') {
+      this.dinosaurIslandState = {
+        ...this.dinosaurIslandState,
+        safariCar: { ...this.dinosaurIslandState.safariCar, x: ux, z: uz, heading: uh, speed: 0, speedKmh: 0 },
+      };
+    } else if (this.activeVehicle === 'bus') {
+      this.busDriverMode = true;
+      this.busState = { ...this.busState, worldX: ux, worldZ: uz, heading: uh, speed: 0, speedKmh: 0, phase: 'stopped' };
+    }
+
+    this.companionState.x = ux - 1.8;
+    this.companionState.z = uz + 1.2;
+    this.companionState.y = uy;
+
+    this.setSurfaceGroupsVisible(false);
+    this.undergroundRoadWorld.tunnelInteriorGroup.visible = true;
+    this.scene.background = new THREE.Color(0x060b14);
+
+    if (destinationPortalId) {
+      const destPortal = getUndergroundPortalById(destinationPortalId);
+      this.setNavigationTarget({
+        id: `underground_exit_${destPortal.id}`,
+        label: `Underground Exit: ${destPortal.regionLabel}`,
+        tamilLabel: destPortal.tamilName,
+        x: destPortal.undergroundX,
+        z: destPortal.undergroundZ,
+      });
+    }
+
+    const domain = getUndergroundVehicleDomain(this.activeVehicle);
+    const domainTag =
+      domain === 'rail'
+        ? 'Steel Rail Corridor (WASD to drive & switch junctions)'
+        : domain === 'air'
+          ? 'Aerial Flight Corridor (24m vault headroom)'
+          : 'Subterranean Roadway';
+
+    this.audio.playStationChime();
+    this.showNotice(
+      `Entered Underground Path at ${portal.regionLabel} · ${domainTag}`
+    );
+    this.snapThirdPersonCamera();
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public exitUndergroundRoad(portalId?: UndergroundPortalId): void {
+    if (!this.inUndergroundRoad) return;
+    this.audio.unlock();
+    const portal = portalId
+      ? getUndergroundPortalById(portalId)
+      : getNearestUndergroundPortal(this.playerX, this.playerZ);
+
+    this.inUndergroundRoad = false;
+    this.undergroundPortalCooldown = 2.8;
+    this.undergroundRailState = null;
+    this.undergroundRoadWorld.tunnelInteriorGroup.visible = false;
+    this.setSurfaceGroupsVisible(true);
+    this.scene.background = null;
+
+    const sx = portal.surfaceX + Math.sin(portal.surfaceHeading) * 9.5;
+    const sz = portal.surfaceZ + Math.cos(portal.surfaceHeading) * 9.5;
+    const sy = walkableHeightAt(sx, sz);
+
+    this.playerX = sx;
+    this.playerY = sy;
+    this.playerZ = sz;
+    this.playerHeading = portal.surfaceHeading;
+    this.playerVx = 0;
+    this.playerVz = 0;
+
+    if (this.activeVehicle === 'train') {
+      const surfaceT = findClosestSplineT(portal.surfaceX, portal.surfaceZ);
+      const railPt = sampleRailway(surfaceT);
+      this.trainState = {
+        ...this.trainState,
+        t: surfaceT,
+        worldX: railPt.x,
+        worldZ: railPt.z,
+        heading: railPt.angle,
+        speed: 0,
+        speedKmh: 0,
+      };
+      this.playerX = railPt.x;
+      this.playerY = railPt.y + 1.6;
+      this.playerZ = railPt.z;
+      this.playerHeading = railPt.angle;
+    } else if (this.activeVehicle === 'airliner') {
+      const emergeY = sy + 14.0;
+      this.airlinerState = {
+        ...this.airlinerState,
+        x: sx,
+        y: emergeY,
+        z: sz,
+        heading: portal.surfaceHeading,
+        pitch: 0.08,
+        roll: 0,
+        altitudeM: 14.0,
+        onGround: false,
+      };
+      this.playerY = emergeY + 2.4;
+    } else if (this.activeVehicle === 'sky_explorer') {
+      const emergeY = sy + 9.0;
+      this.skyExplorerState = {
+        ...this.skyExplorerState,
+        x: sx,
+        y: emergeY,
+        z: sz,
+        heading: portal.surfaceHeading,
+        forwardSpeed: 0,
+        verticalSpeed: 0,
+        altitudeM: 9.0,
+      };
+      this.playerY = emergeY;
+    } else if (this.activeVehicle === 'orange_heli') {
+      const emergeY = sy + 9.0;
+      this.orangeHeliState = {
+        ...this.orangeHeliState,
+        x: sx,
+        y: emergeY,
+        z: sz,
+        heading: portal.surfaceHeading,
+        forwardSpeed: 0,
+        verticalSpeed: 0,
+        altitudeM: 9.0,
+      };
+      this.playerY = emergeY;
+    } else if (this.activeVehicle === 'vtol_aircraft') {
+      const emergeY = sy + 8.5;
+      this.vtolState = {
+        ...this.vtolState,
+        x: sx,
+        y: emergeY,
+        z: sz,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        heading: portal.surfaceHeading,
+        aglM: 8.5,
+        onGround: false,
+      };
+      this.playerY = emergeY;
+    } else if (this.activeVehicle === 'safari_jeep') {
+      this.safariJeepState = { ...this.safariJeepState, x: sx, y: sy, z: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'dirt_bike_49cc') {
+      this.dirtBikeState = { ...this.dirtBikeState, x: sx, y: sy, z: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'hover_glider') {
+      this.hoverGliderState = { ...this.hoverGliderState, x: sx, y: sy + 0.85, z: sz, heading: portal.surfaceHeading, vx: 0, vz: 0, speed: 0 };
+      this.playerY = sy + 0.85;
+    } else if (this.activeVehicle === 'batmobile') {
+      this.batmobileState = { ...this.batmobileState, x: sx, y: sy, z: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'aetheria_v01') {
+      const keepFlight = this.aetheriaV01State.mode === 'flight' || this.aetheriaV01State.flightMorph > 0.5;
+      const emergeY = keepFlight ? sy + 7.5 : sy;
+      this.aetheriaV01State = {
+        ...this.aetheriaV01State,
+        x: sx,
+        y: emergeY,
+        z: sz,
+        heading: portal.surfaceHeading,
+        speed: 0,
+        speedKmh: 0,
+        mode: keepFlight ? 'flight' : 'ground',
+        flightMorph: keepFlight ? 1 : 0,
+      };
+      this.playerY = emergeY + 0.85;
+    } else if (this.activeVehicle === 'camper') {
+      this.camperState = { ...this.camperState, x: sx, z: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 };
+    } else if (this.activeVehicle === 'safari_car') {
+      this.dinosaurIslandState = {
+        ...this.dinosaurIslandState,
+        safariCar: { ...this.dinosaurIslandState.safariCar, x: sx, z: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 },
+      };
+    } else if (this.activeVehicle === 'bus') {
+      this.busState = { ...this.busState, worldX: sx, worldZ: sz, heading: portal.surfaceHeading, speed: 0, speedKmh: 0 };
+    }
+
+    this.companionState.x = this.playerX - 1.6;
+    this.companionState.z = this.playerZ + 1.2;
+    this.companionState.y = walkableHeightAt(this.companionState.x, this.companionState.z);
+
+    this.audio.playStationChime();
+    this.showNotice(`Emerged from Underground Path at ${portal.regionLabel}!`);
+    this.snapThirdPersonCamera();
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public callMobileBus(
+    destination: BusRideDestination,
+    vehicleId: CatalogueVehicleId = 'rural_bus'
+  ): void {
+    this.audio.unlock();
+    if (this.inUndergroundCave) {
+      this.exitUndergroundCave(this.lastCaveEntranceId);
+    }
+    if (vehicleId !== 'rural_bus') {
+      const entry = getCatalogueVehicleById(vehicleId);
+      this.spawnCatalogueVehicle(vehicleId, true);
+      if (this.inUndergroundRoad && !isVehicleAllowedInUndergroundRoad(vehicleId)) {
+        return;
+      }
+      this.setNavigationTarget({
+        id: `taxi_dest_${destination.id}`,
+        label: destination.label,
+        tamilLabel: destination.tamilLabel,
+        x: destination.x,
+        z: destination.z,
+      });
+      this.audio.playStationChime();
+      this.showNotice(`Taxi Dispatched: ${entry.name} · Live GPS set to ${destination.label}!`);
+      this.renderImmediate();
+      this.emitHudSnapshot();
+      return;
+    }
+    if (this.inUndergroundRoad) {
+      this.exitUndergroundRoad();
     }
     this.busDriverMode = false;
     this.busManualDoors = false;
@@ -2204,10 +3018,39 @@ export class DreamlineEngine {
     this.emitHudSnapshot();
   }
 
-  public callMobileSkyTaxi(destination: SkyTaxiDestination): void {
+  public callMobileSkyTaxi(
+    destination: SkyTaxiDestination,
+    aircraftId: SkyTaxiCraftId = 'sky_explorer'
+  ): void {
     this.audio.unlock();
     if (this.inUndergroundCave) {
       this.exitUndergroundCave(this.lastCaveEntranceId);
+    }
+    if (this.inUndergroundRoad) {
+      this.exitUndergroundRoad();
+    }
+    if (aircraftId !== 'sky_explorer') {
+      if (aircraftId === 'dl787_airliner') {
+        this.boardAirliner(true);
+      } else {
+        this.spawnCatalogueVehicle(aircraftId, true);
+      }
+      const craftLabel =
+        aircraftId === 'dl787_airliner'
+          ? 'DL-787 Passenger Jet'
+          : getCatalogueVehicleById(aircraftId).name;
+      this.setNavigationTarget({
+        id: `skytaxi_dest_${destination.id}`,
+        label: destination.label,
+        tamilLabel: destination.tamilLabel,
+        x: destination.x,
+        z: destination.z,
+      });
+      this.audio.playStationChime();
+      this.showNotice(`Sky Taxi Ready: ${craftLabel} · Fly straight to ${destination.label}!`);
+      this.renderImmediate();
+      this.emitHudSnapshot();
+      return;
     }
     this.skyTaxi = requestMobileSkyTaxi(
       this.playerX,
@@ -2527,17 +3370,28 @@ export class DreamlineEngine {
     if (this.inUndergroundCave) {
       this.exitUndergroundCave();
     }
+    if (this.inUndergroundRoad && !isVehicleAllowedInUndergroundRoad(vehicleId)) {
+      this.showNotice(
+        'Water vehicles are NOT allowed in the Underground Highway — spawn any car, jeep, bike, bus, or Batmobile!'
+      );
+      return;
+    }
     const entry = getCatalogueVehicleById(vehicleId);
     const inVaultNow = this.homeVaultState.inVault;
-    const spawn = computeCatalogueSpawnPoint(
+    const rawSpawn = computeCatalogueSpawnPoint(
       vehicleId,
       this.playerX,
       this.playerZ,
       this.playerHeading
     );
-    const exactFloorY = inVaultNow
-      ? vaultFloorYAt(spawn.x, spawn.z)
-      : walkableHeightWithFloor(spawn.x, spawn.z, this.playerY);
+    const spawn = this.inUndergroundRoad
+      ? { ...rawSpawn, ...clampToUndergroundRoad(rawSpawn.x, rawSpawn.z, 1.8) }
+      : rawSpawn;
+    const exactFloorY = this.inUndergroundRoad
+      ? UNDERGROUND_ROAD_FLOOR_Y
+      : inVaultNow
+        ? vaultFloorYAt(spawn.x, spawn.z)
+        : walkableHeightWithFloor(spawn.x, spawn.z, this.playerY);
 
     if (vehicleId === 'commuter_bicycle' || vehicleId === 'cruiser_skateboard') {
       if (this.activeVehicle !== 'none') {
@@ -2569,6 +3423,36 @@ export class DreamlineEngine {
       } else {
         this.audio.playStationChime();
         this.showNotice('Armoured Batmobile summoned ahead! Press E beside it to drive');
+        this.renderImmediate();
+        this.emitHudSnapshot();
+      }
+      return;
+    }
+
+    if (vehicleId === 'aetheria_v01') {
+      this.aetheriaV01State = {
+        ...this.aetheriaV01State,
+        x: spawn.x,
+        y: exactFloorY,
+        z: spawn.z,
+        heading: spawn.heading,
+        speed: 0,
+        speedKmh: 0,
+        pitch: 0,
+        roll: 0,
+        mode: 'ground',
+        flightMorph: 0,
+        doorsOpen: !boardNow,
+        powerOn: true,
+        inVault: inVaultNow,
+      };
+      this.aetheriaV01World.group.visible = true;
+      this.aetheriaV01World.sync(this.aetheriaV01State, this.elapsed, 0.016, boardNow);
+      if (boardNow) {
+        this.boardAetheriaV01();
+      } else {
+        this.audio.playStationChime();
+        this.showNotice('AETHERIA V-01 Sky Hypercar summoned ahead! Press E beside it to drive or fly');
         this.renderImmediate();
         this.emitHudSnapshot();
       }
@@ -2845,7 +3729,13 @@ export class DreamlineEngine {
       };
       this.dinosaurIslandWorld.group.visible = true;
       this.dinosaurIslandWorld.setSafariCarOnlyVisible(inVaultNow);
-      this.dinosaurIslandWorld.update(this.dinosaurIslandState, this.elapsed, 0.016, 0.5);
+      this.dinosaurIslandWorld.update(
+        this.dinosaurIslandState,
+        this.elapsed,
+        0.016,
+        0.5,
+        this.dinoSanctuaryState
+      );
       if (boardNow) {
         this.activeVehicle = 'safari_car';
         this.activeBoatId = null;
@@ -3120,17 +4010,20 @@ export class DreamlineEngine {
     this.emitHudSnapshot();
   }
 
-  public jumpTrainToSection(section: 'surface' | 'elevated' | 'subway'): void {
+  public jumpTrainToSection(section: 'surface' | 'elevated' | 'sky_bridge' | 'subway'): void {
     this.audio.unlock();
-    if (this.homeVaultState.inVault || this.inUndergroundCave || this.inUndergroundMetro) {
+    if (this.homeVaultState.inVault || this.inUndergroundCave || this.inUndergroundMetro || this.inUndergroundRoad) {
       this.homeVaultState = { ...this.homeVaultState, inVault: false, elevatorPhase: 'idle' };
       this.inUndergroundCave = false;
       this.inUndergroundMetro = false;
+      this.inUndergroundRoad = false;
+      this.undergroundRoadWorld.tunnelInteriorGroup.visible = false;
+      this.scene.background = null;
       this.setSurfaceGroupsVisible(true);
     }
     const targetT = getCombinedRailSectionT(section);
     const sample = sampleRailway(targetT);
-    const cruiseMps = section === 'subway' ? 14.5 : 16.5;
+    const cruiseMps = section === 'subway' ? 14.5 : section === 'sky_bridge' ? 18.0 : 16.5;
     this.trainState = {
       ...this.trainState,
       t: targetT,
@@ -3142,6 +4035,7 @@ export class DreamlineEngine {
       worldX: sample.x,
       worldZ: sample.z,
       heading: sample.angle,
+      callTarget: null,
     };
     this.activeVehicle = 'train';
     this.activeBoatId = null;
@@ -3167,9 +4061,10 @@ export class DreamlineEngine {
     const sectionNames = {
       surface: 'Surface Countryside Mainline',
       elevated: 'Elevated Sky Viaduct (+7.4m Above Ground)',
+      sky_bridge: 'Grand Sky Adventure Bridge (36.5m High Over 3 Oceans!)',
       subway: 'Underground Metro Subway Tunnel (-7.2m Below Ground)',
     };
-    this.showNotice(`Combined Train on ${sectionNames[section]} · Cruise Engaged!`);
+    this.showNotice(`Dreamline Express on ${sectionNames[section]} · Cruise Engaged!`);
     this.renderImmediate();
     this.emitHudSnapshot();
   }
@@ -3275,6 +4170,7 @@ export class DreamlineEngine {
     this.architecture.group.visible = false;
     this.personalHome.group.visible = false;
     this.regionsWorld.group.visible = false;
+    this.adventureSkyBridgeWorld.group.visible = false;
     this.avsSnowHouse.group.visible = false;
     this.frozenKingdom.surfaceGroup.visible = false;
     this.skyExplorerWorld.group.visible = false;
@@ -3334,40 +4230,66 @@ export class DreamlineEngine {
 
   private setSurfaceGroupsVisible(visible: boolean): void {
     const inVault = this.homeVaultState.inVault;
+    const inRoad = this.inUndergroundRoad;
     const hasExpeditionInVault =
-      inVault &&
-      (Boolean(this.dirtBikeState.inVault) ||
-        Boolean(this.hoverGliderState.inVault) ||
-        Boolean(this.safariJeepState.inVault) ||
-        Boolean(this.vtolState.inVault) ||
-        Boolean(this.sportJetSkiState.inVault) ||
-        Boolean(this.perfJetSkiState.inVault));
-    const hasCamperInVault = inVault && Boolean(this.camperState.inVault);
-    const hasSafariCarInVault = inVault && Boolean(this.dinosaurIslandState.safariCar.inVault);
+      (inVault &&
+        (Boolean(this.dirtBikeState.inVault) ||
+          Boolean(this.hoverGliderState.inVault) ||
+          Boolean(this.safariJeepState.inVault) ||
+          Boolean(this.vtolState.inVault) ||
+          Boolean(this.sportJetSkiState.inVault) ||
+          Boolean(this.perfJetSkiState.inVault))) ||
+      (inRoad &&
+        (this.activeVehicle === 'safari_jeep' ||
+          this.activeVehicle === 'dirt_bike_49cc' ||
+          this.activeVehicle === 'hover_glider' ||
+          this.activeVehicle === 'vtol_aircraft'));
+    const hasCamperInVault = (inVault && Boolean(this.camperState.inVault)) || (inRoad && this.activeVehicle === 'camper');
+    const hasSafariCarInVault =
+      (inVault && Boolean(this.dinosaurIslandState.safariCar.inVault)) ||
+      (inRoad && this.activeVehicle === 'safari_car');
     const hasBusOrBoatInVault =
-      inVault && (Boolean(this.busState.inVault) || this.boats.some((b) => b.inVault));
+      (inVault && (Boolean(this.busState.inVault) || this.boats.some((b) => b.inVault))) ||
+      (inRoad && this.activeVehicle === 'bus');
 
     this.skyWater.group.visible = visible;
     this.nature.group.visible = visible;
     this.architecture.group.visible = visible;
     this.personalHome.group.visible = visible;
     this.regionsWorld.group.visible = visible;
+    this.adventureSkyBridgeWorld.group.visible = visible;
+    this.undergroundRoadWorld.surfacePortalsGroup.visible = visible;
+    this.undergroundRoadWorld.tunnelInteriorGroup.visible = inRoad;
     this.avsSnowHouse.group.visible = visible;
     this.frozenKingdom.surfaceGroup.visible = visible;
-    this.skyExplorerWorld.group.visible = visible || (inVault && Boolean(this.skyExplorerState.inVault));
-    this.orangeHeliWorld.group.visible = visible || (inVault && Boolean(this.orangeHeliState.inVault));
+    this.trainRig.group.visible = visible || (inRoad && this.activeVehicle === 'train');
+    this.skyExplorerWorld.group.visible =
+      visible ||
+      (inVault && Boolean(this.skyExplorerState.inVault)) ||
+      (inRoad && this.activeVehicle === 'sky_explorer');
+    this.orangeHeliWorld.group.visible =
+      visible ||
+      (inVault && Boolean(this.orangeHeliState.inVault)) ||
+      (inRoad && this.activeVehicle === 'orange_heli');
     this.vehicleGarageWorld.group.visible = visible;
     this.skyTaxiWorld.group.visible = visible;
     this.exhibitionComplexWorld.group.visible = visible;
     this.desertOasisWorld.group.visible = visible;
-    this.wildlifeWorld.group.visible = visible;
+    this.wildlifeWorld.group.visible = false;
     this.birdFlockingWorld.group.visible = visible;
     this.batmobileWorld.group.visible =
-      visible ? !this.batmobileState.inVault : inVault && Boolean(this.batmobileState.inVault);
+      visible
+        ? !this.batmobileState.inVault
+        : (inVault && Boolean(this.batmobileState.inVault)) || (inRoad && this.activeVehicle === 'batmobile');
+    this.aetheriaV01World.group.visible =
+      visible
+        ? !this.aetheriaV01State.inVault
+        : (inVault && Boolean(this.aetheriaV01State.inVault)) || (inRoad && this.activeVehicle === 'aetheria_v01');
     this.homeVaultWorld.carsGroup.visible = visible || inVault;
     this.homeVaultWorld.surfacePortalGroup.visible = visible;
     this.airportMetroWorld.surfaceGroup.visible = visible;
-    this.airportMetroWorld.airlinerGroup.visible = visible;
+    this.airportMetroWorld.airlinerGroup.visible =
+      visible || (inRoad && this.activeVehicle === 'airliner');
     this.oceanServicesWorld.rootGroup.visible = visible;
     this.snowmanTaxiWorld.group.visible = visible && this.snowmanTaxiState.phase !== 'idle';
     this.expeditionVehiclesWorld.root.visible = visible || hasExpeditionInVault;
@@ -3376,8 +4298,9 @@ export class DreamlineEngine {
     this.enchantedForest.group.visible = visible || hasCamperInVault;
     this.dinosaurIslandWorld.setSafariCarOnlyVisible(!visible && hasSafariCarInVault);
     this.dinosaurIslandWorld.group.visible = visible || hasSafariCarInVault;
-    this.wildlifeEcosystemWorld.root.visible = visible;
+    this.wildlifeEcosystemWorld.root.visible = false;
     this.underwaterOceanWorld.root.visible = visible;
+    this.underwaterOceanWorld.surfaceIceGroup.visible = visible;
   }
 
   private applyVehicleVaultTransition(
@@ -3594,12 +4517,26 @@ export class DreamlineEngine {
       this.showNotice('Riding Apex-K Pro Jet Ski (Green) · WASD Carve Waves · Shift Turbo · C Camera');
     }
     this.expeditionVehiclesWorld.root.visible = true;
+    const hideExpeditionRider =
+      this.cameraPerspective === 'cockpit' || this.cameraPerspective === 'first_person';
+    this.expeditionVehiclesWorld.update({
+      dt: 0.016,
+      elapsed: this.elapsed,
+      jeep: this.safariJeepState,
+      vtol: this.vtolState,
+      sportJetSki: this.sportJetSkiState,
+      perfJetSki: this.perfJetSkiState,
+      dirtBike: this.dirtBikeState,
+      dirtBikeOccupied: kind === 'dirt_bike_49cc',
+      dirtBikeHideRider: hideExpeditionRider,
+      hoverGlider: this.hoverGliderState,
+      hoverGliderOccupied: kind === 'hover_glider',
+      hoverGliderHideRider: hideExpeditionRider,
+    });
     this.camYaw = this.playerHeading + Math.PI;
     this.camPitch = kind === 'dirt_bike_49cc' || kind === 'hover_glider' ? 0.16 : 0.22;
     this.audio.playDoorChime();
-    this.updateSimulation(0.016);
-    this.updateCamera(0.016, true);
-    this.renderSceneFrame();
+    this.renderImmediate();
     this.emitHudSnapshot();
   }
 
@@ -3608,6 +4545,18 @@ export class DreamlineEngine {
     if (active) {
       this.dirtBikeState.engineRunning = true;
     }
+  }
+
+  public setDirtBikeWheelie(active: boolean): void {
+    this.dirtBikeManualWheelie = active;
+    if (active) {
+      this.dirtBikeState.engineRunning = true;
+      this.dirtBikeState.kickstandDown = false;
+    }
+  }
+
+  public setBicycleWheelie(active: boolean): void {
+    this.bicycleManualWheelie = active;
   }
 
   public toggleDirtBikeKickstand(): void {
@@ -3638,6 +4587,7 @@ export class DreamlineEngine {
     }
     this.activeVehicle = 'none';
     this.dirtBikeManualRev = false;
+    this.dirtBikeManualWheelie = false;
     const exitFloor = (ex: number, ez: number) =>
       this.homeVaultState.inVault ? vaultFloorYAt(ex, ez) : walkableHeightAt(ex, ez);
     if (v === 'hover_glider') {
@@ -3678,9 +4628,21 @@ export class DreamlineEngine {
     }
     this.audio.playDoorChime();
     this.showNotice('Exited vehicle · Exploring on foot');
-    this.updateSimulation(0.016);
-    this.updateCamera(0.016, true);
-    this.renderSceneFrame();
+    this.expeditionVehiclesWorld.update({
+      dt: 0.016,
+      elapsed: this.elapsed,
+      jeep: this.safariJeepState,
+      vtol: this.vtolState,
+      sportJetSki: this.sportJetSkiState,
+      perfJetSki: this.perfJetSkiState,
+      dirtBike: this.dirtBikeState,
+      dirtBikeOccupied: false,
+      dirtBikeHideRider: false,
+      hoverGlider: this.hoverGliderState,
+      hoverGliderOccupied: false,
+      hoverGliderHideRider: false,
+    });
+    this.renderImmediate();
     this.emitHudSnapshot();
   }
 
@@ -3738,8 +4700,7 @@ export class DreamlineEngine {
       hoverGliderOccupied: this.activeVehicle === 'hover_glider',
       hoverGliderHideRider: hideExpeditionRider,
     });
-    this.updateCamera(0.016, true);
-    this.renderSceneFrame();
+    this.renderImmediate();
     this.emitHudSnapshot();
   }
 
@@ -3794,9 +4755,7 @@ export class DreamlineEngine {
     this.wildlifeDiscoveredIds.add(speciesId);
     this.audio.playWildlifeVocalisation(speciesId, 0.85);
     this.showNotice(`Observing ${spec.name} · Press [F] or Shutter to Photograph`);
-    this.updateSimulation(0.016);
-    this.updateCamera(0.016, true);
-    this.renderSceneFrame();
+    this.renderImmediate();
     this.emitHudSnapshot();
   }
 
@@ -5561,6 +6520,131 @@ export class DreamlineEngine {
     this.emitHudSnapshot();
   }
 
+  private boardAetheriaV01(): void {
+    this.activeVehicle = 'aetheria_v01';
+    this.activeBoatId = null;
+    this.isSitting = false;
+    this.isSwimming = false;
+    this.heroState.isFlying = false;
+    this.heroState.isGliding = false;
+    this.heroState.isWebSwinging = false;
+    this.webSwingState.active = false;
+    this.aetheriaV01State.powerOn = true;
+    this.aetheriaV01State.doorsOpen = false;
+    this.playerX = this.aetheriaV01State.x;
+    this.playerY = this.aetheriaV01State.y + 0.85;
+    this.playerZ = this.aetheriaV01State.z;
+    this.playerHeading = this.aetheriaV01State.heading;
+    this.camYaw = this.aetheriaV01State.heading + Math.PI;
+    this.camPitch = 0.2;
+    this.aetheriaV01World.group.visible = true;
+    this.aetheriaV01World.sync(this.aetheriaV01State, this.elapsed, 0.016, true);
+    const snapDist = 8.4;
+    _camCurrentLook.set(
+      this.aetheriaV01State.x + Math.sin(this.aetheriaV01State.heading) * 2.8,
+      this.aetheriaV01State.y + 1.2,
+      this.aetheriaV01State.z + Math.cos(this.aetheriaV01State.heading) * 2.8
+    );
+    const desiredCamY = this.aetheriaV01State.y + 1.15 + Math.sin(this.camPitch) * snapDist + 1.5;
+    this.camera.position.set(
+      this.aetheriaV01State.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * snapDist,
+      this.aetheriaV01State.inVault ? Math.min(VAULT_CEILING_Y - 1.0, desiredCamY) : desiredCamY,
+      this.aetheriaV01State.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * snapDist
+    );
+    this.camera.lookAt(_camCurrentLook);
+    this.audio.playRepulsorBlast();
+    this.showNotice(
+      'AETHERIA V-01 Sky Hypercar · WASD Drive/Fly · [F] VTOL Flight Mode · [O] Dihedral Doors · [V] Cockpit · [E] Exit'
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public exitAetheriaV01(): void {
+    if (this.activeVehicle !== 'aetheria_v01') return;
+    const s = this.aetheriaV01State;
+    const rightX = Math.cos(s.heading);
+    const rightZ = -Math.sin(s.heading);
+    const exitX = s.x - rightX * 2.8;
+    const exitZ = s.z - rightZ * 2.8;
+    this.activeVehicle = 'none';
+    this.aetheriaBoostActive = false;
+    s.speed = 0;
+    s.speedKmh = 0;
+    if (s.mode === 'flight' || s.mode === 'transforming_to_flight') {
+      s.mode = 'transforming_to_ground';
+    } else {
+      s.doorsOpen = true;
+    }
+    if (this.inUndergroundRoad) {
+      const clamped = clampToUndergroundRoad(exitX, exitZ, 1.45);
+      this.playerX = clamped.x;
+      this.playerZ = clamped.z;
+      this.playerY = UNDERGROUND_ROAD_FLOOR_Y;
+    } else if (s.inVault) {
+      const clamped = clampVaultPosition(exitX, exitZ, 1.4);
+      this.playerX = clamped.x;
+      this.playerZ = clamped.z;
+      this.playerY = VAULT_FLOOR_Y;
+    } else {
+      this.playerX = exitX;
+      this.playerZ = exitZ;
+      this.playerY = walkableHeightWithFloor(exitX, exitZ, s.y);
+    }
+    this.audio.playDoorChime();
+    this.showNotice('Exited AETHERIA V-01 Sky Hypercar · Press E nearby to re-enter anytime');
+    this.snapThirdPersonCamera();
+    this.emitHudSnapshot();
+  }
+
+  public toggleAetheriaFlightMode(): void {
+    const res = toggleAetheriaFlightModeState(
+      this.aetheriaV01State,
+      this.aetheriaV01State.inVault
+    );
+    if (res.changed) {
+      this.audio.playRepulsorBlast();
+    } else {
+      this.audio.playDoorChime();
+    }
+    this.showNotice(res.message);
+    this.emitHudSnapshot();
+  }
+
+  public toggleAetheriaDoors(): void {
+    const res = toggleAetheriaDoorsState(this.aetheriaV01State);
+    this.audio.playDoorChime();
+    this.showNotice(res.message);
+    this.emitHudSnapshot();
+  }
+
+  public setAetheriaFinish(finish: AetheriaFinishId): void {
+    if (!AETHERIA_FINISHES[finish]) return;
+    const res = selectAetheriaFinishState(this.aetheriaV01State, finish);
+    this.aetheriaV01World.sync(
+      this.aetheriaV01State,
+      this.elapsed,
+      0.016,
+      this.activeVehicle === 'aetheria_v01'
+    );
+    this.audio.playDoorChime();
+    this.showNotice(res.message);
+    this.emitHudSnapshot();
+  }
+
+  public toggleAetheriaColorCycle(): void {
+    const res = toggleAetheriaColorCycleState(this.aetheriaV01State);
+    this.aetheriaV01World.sync(
+      this.aetheriaV01State,
+      this.elapsed,
+      0.016,
+      this.activeVehicle === 'aetheria_v01'
+    );
+    this.audio.playDoorChime();
+    this.showNotice(res.message);
+    this.emitHudSnapshot();
+  }
+
   public togglePersonalLantern(): void {
     this.playerLanternState = togglePlayerLantern(this.playerLanternState);
     this.container.dataset.lanternOn = String(this.playerLanternState.isOn);
@@ -5722,8 +6806,360 @@ export class DreamlineEngine {
         ? this.dinosaurIslandState.safariCar.z
         : this.playerZ;
     this.dinosaurIslandState = spawnNextDinoWave(this.dinosaurIslandState, refX, refZ);
+    this.dinoSanctuaryState = triggerProceduralAnimalWave(this.dinoSanctuaryState, refX, refZ);
     this.audio.playDinoRoar();
+    this.showNotice(
+      this.dinoSanctuaryState.lastMessage ?? this.dinosaurIslandState.statusLine
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public toggleDinosaurRoofDoor(forceClosed?: boolean): void {
+    this.audio.unlock();
+    this.dinosaurIslandState = toggleJurassicRoofDoor(this.dinosaurIslandState, forceClosed);
+    this.audio.playDoorChime();
     this.showNotice(this.dinosaurIslandState.statusLine);
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  private getDinoSanctuaryRefPos(): { x: number; z: number; heading: number } {
+    if (this.activeVehicle === 'safari_car') {
+      return {
+        x: this.dinosaurIslandState.safariCar.x,
+        z: this.dinosaurIslandState.safariCar.z,
+        heading: this.dinosaurIslandState.safariCar.heading,
+      };
+    }
+    return { x: this.playerX, z: this.playerZ, heading: this.playerHeading };
+  }
+
+  public spawnDinoSanctuarySpecies(speciesId: string): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = spawnSanctuaryCreature(
+      this.dinoSanctuaryState,
+      speciesId,
+      ref.x + Math.sin(ref.heading) * 6,
+      ref.z + Math.cos(ref.heading) * 6
+    );
+    this.audio.playDoorChime();
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public dropDinoSanctuaryFood(kind: 'leaves' | 'meat'): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = dropSanctuaryFood(
+      this.dinoSanctuaryState,
+      kind,
+      ref.x + Math.sin(ref.heading) * 5.5,
+      ref.z + Math.cos(ref.heading) * 5.5
+    );
+    this.audio.playFootstep('grass');
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public petDinoSanctuaryCreature(creatureId?: string): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = petSanctuaryCreature(
+      this.dinoSanctuaryState,
+      ref.x,
+      ref.z,
+      creatureId
+    );
+    this.audio.playDoorChime();
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public feedDinoSanctuaryCreature(creatureId?: string): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = feedSelectedSanctuaryCreature(
+      this.dinoSanctuaryState,
+      ref.x,
+      ref.z,
+      creatureId
+    );
+    this.audio.playFootstep('grass');
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public inspectNearestDinoSanctuaryCreature(): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = inspectNearestSanctuaryCreature(
+      this.dinoSanctuaryState,
+      ref.x,
+      ref.z
+    );
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public selectDinoSanctuaryCreature(creatureId: string | null): void {
+    this.dinoSanctuaryState = selectSanctuaryCreature(this.dinoSanctuaryState, creatureId);
+    this.emitHudSnapshot();
+  }
+
+  public resetDinoSanctuaryWorld(): void {
+    this.audio.unlock();
+    this.dinoSanctuaryState = resetDinoSanctuary();
+    this.audio.playDoorChime();
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public triggerDinoSanctuaryWave(): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = triggerProceduralAnimalWave(
+      this.dinoSanctuaryState,
+      ref.x,
+      ref.z
+    );
+    this.audio.playDinoRoar();
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public setDinoSanctuaryWavesEnabled(enabled: boolean): void {
+    this.audio.unlock();
+    this.dinoSanctuaryState = setProceduralWavesEnabled(this.dinoSanctuaryState, enabled);
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.emitHudSnapshot();
+  }
+
+  public refreshAnimalPopulation(): void {
+    this.audio.unlock();
+    const ref = this.getDinoSanctuaryRefPos();
+    this.dinoSanctuaryState = refreshSanctuaryPopulation(
+      this.dinoSanctuaryState,
+      ref.x,
+      ref.z
+    );
+    this.wildlifeActors = createInitialWildlifeEcosystem();
+    this.audio.playStationChime();
+    if (this.dinoSanctuaryState.lastMessage) {
+      this.showNotice(this.dinoSanctuaryState.lastMessage);
+    }
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public toggleDinosaurGate(gateIndex?: 0 | 1 | 2 | 3): void {
+    this.audio.unlock();
+    this.dinosaurIslandState = toggleJurassicGate(this.dinosaurIslandState, gateIndex);
+    this.audio.playStationChime();
+    this.showNotice(this.dinosaurIslandState.statusLine);
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public goToNorthWaterBridge(): void {
+    this.audio.unlock();
+    const wx = DINOSAUR_NORTH_ARRIVAL_SPAWN.x;
+    const wz = DINOSAUR_NORTH_ARRIVAL_SPAWN.z;
+    const wy = walkableHeightWithFloor(wx, wz, 2.2);
+    if (this.activeVehicle === 'safari_car') {
+      this.dinosaurIslandState = {
+        ...this.dinosaurIslandState,
+        onIsland: true,
+        safariCar: {
+          ...this.dinosaurIslandState.safariCar,
+          x: wx,
+          z: wz,
+          heading: DINOSAUR_NORTH_ARRIVAL_SPAWN.heading,
+          speed: 0,
+          speedKmh: 0,
+        },
+      };
+    } else {
+      this.playerX = wx;
+      this.playerZ = wz;
+      this.playerY = wy;
+      this.playerHeading = DINOSAUR_NORTH_ARRIVAL_SPAWN.heading;
+      this.dinosaurIslandState = {
+        ...this.dinosaurIslandState,
+        onIsland: true,
+      };
+    }
+    this.audio.playStationChime();
+    this.showNotice('Arrived at North Grand Water Bridge — drive or walk right through the auto-opening North Gate!');
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.renderImmediate();
+    this.emitHudSnapshot();
+  }
+
+  public visitDinoSanctuarySpecies(speciesId: string): void {
+    this.audio.unlock();
+    const spec = DINO_SANCTUARY_SPECIES_MAP.get(speciesId);
+    if (!spec) return;
+    let target = findSanctuaryCreatureBySpecies(this.dinoSanctuaryState, speciesId);
+    if (!target) {
+      const ref = this.getDinoSanctuaryRefPos();
+      this.dinoSanctuaryState = spawnSanctuaryCreature(
+        this.dinoSanctuaryState,
+        speciesId,
+        ref.x + Math.sin(ref.heading) * 8,
+        ref.z + Math.cos(ref.heading) * 8
+      );
+      target = findSanctuaryCreatureBySpecies(this.dinoSanctuaryState, speciesId);
+    }
+    if (!target) return;
+
+    this.dinoSanctuaryState = selectSanctuaryCreature(this.dinoSanctuaryState, target.id);
+
+    // Move explorer right to a clear scenic viewing spot facing this animal on Dinosaur Island!
+    let viewX = target.x;
+    let viewZ = target.z;
+    if (target.domain === 'ocean') {
+      const ix = DINOSAUR_ISLAND_CENTER.x;
+      const iz = DINOSAUR_ISLAND_CENTER.z;
+      const inLake = Math.hypot(target.x - (ix + 34), target.z - (iz - 20)) < 55;
+      if (inLake) {
+        // Stand right on the dry western Crystal Lake shore overlooking the swimming animal
+        viewX = ix - 10;
+        viewZ = iz - 20;
+      } else {
+        // Stand right on the South Marina Pier / Promenade overlooking the South Cove!
+        viewX = ix - 18;
+        viewZ = iz + 236;
+      }
+    } else if (target.domain === 'land') {
+      const dx = DINOSAUR_ISLAND_CENTER.x - target.x;
+      const dz = DINOSAUR_ISLAND_CENTER.z - target.z;
+      const len = Math.max(1, Math.hypot(dx, dz));
+      const offset = spec.category === 'dino' ? 12.5 : 9.0;
+      viewX = target.x + (dx / len) * offset;
+      viewZ = target.z + (dz / len) * offset;
+    } else {
+      // Sky flyer: stand on dry ground slightly south so player looks straight up at it
+      viewX = target.x;
+      viewZ = Math.min(DINOSAUR_ISLAND_CENTER.z + 220, target.z + 18);
+    }
+
+    const facing = Math.atan2(target.x - viewX, target.z - viewZ);
+    if (this.activeVehicle === 'safari_car') {
+      this.dinosaurIslandState = {
+        ...this.dinosaurIslandState,
+        safariCar: {
+          ...this.dinosaurIslandState.safariCar,
+          x: viewX,
+          z: viewZ,
+          heading: facing,
+          speed: 0,
+          speedKmh: 0,
+          inVault: false,
+        },
+      };
+      this.playerX = viewX;
+      this.playerZ = viewZ;
+      this.playerY = walkableHeightAt(viewX, viewZ) + 0.65;
+      this.playerHeading = facing;
+    } else {
+      if (this.activeVehicle !== 'none') {
+        this.activeVehicle = 'none';
+        this.activeBoatId = null;
+      }
+      this.isSitting = false;
+      this.isSwimming = false;
+      this.playerX = viewX;
+      this.playerZ = viewZ;
+      this.playerY = walkableHeightAt(viewX, viewZ);
+      this.playerHeading = facing;
+    }
+    this.camYaw = facing + Math.PI;
+    this.camPitch = target.domain === 'sky' ? 0.34 : 0.1;
+    this.camDistance = 9.5;
+    this.dinosaurIslandWorld.group.visible = true;
+    this.dinosaurIslandWorld.setSafariCarOnlyVisible(false);
+    this.dinosaurIslandWorld.update(
+      this.dinosaurIslandState,
+      this.elapsed,
+      0.016,
+      0.5,
+      this.dinoSanctuaryState
+    );
+    this.audio.playDoorChime();
+    this.showNotice(`Visiting ${target.name} the ${spec.speciesName} (${target.mood})`);
     this.renderImmediate();
     this.emitHudSnapshot();
   }
@@ -5918,7 +7354,12 @@ export class DreamlineEngine {
     this.activeBoatId = null;
     this.playerX = x;
     this.playerZ = z;
-    this.playerY = walkableHeightAt(x, z);
+    const isSkyBridgeTeleport =
+      isInsideAdventureBridgeFootprint(x, z) &&
+      (Math.hypot(x - ADVENTURE_BRIDGE_SUMMIT_SPAWN.x, z - ADVENTURE_BRIDGE_SUMMIT_SPAWN.z) < 16 ||
+        Boolean(label && label.toLowerCase().includes('bridge')));
+    const bridgeDeckY = isSkyBridgeTeleport ? getAdventureBridgeFloorHeight(x, z, 42) : null;
+    this.playerY = bridgeDeckY !== null ? bridgeDeckY : walkableHeightAt(x, z);
     this.playerVx = 0;
     this.playerVz = 0;
     this.playerRig.setPose({
@@ -5956,12 +7397,21 @@ export class DreamlineEngine {
       this.camDistance = 10.5;
       this.transportMode = 'walk';
     } else if (isOnDinosaurIsland(x, z)) {
-      // Enormous Jurassic Park · SSJ Dinosaur Island: frame full 16m JURASSIC PARK sign, 4 roaring torches & colossal swinging doors!
+      // Enormous Jurassic Park · SSJ Dinosaur Island: frame full 16m JURASSIC PARK sign, 4 roaring torches, colossal swinging doors & 75-species sanctuary!
       this.camYaw = 0.02;
       this.camPitch = 0.04;
       this.playerHeading = Math.PI;
       this.camDistance = 10.6;
       this.dinosaurIslandState = { ...this.dinosaurIslandState, onIsland: true };
+      this.dinosaurIslandWorld.group.visible = true;
+      this.dinosaurIslandWorld.setSafariCarOnlyVisible(false);
+      this.dinosaurIslandWorld.update(
+        this.dinosaurIslandState,
+        this.elapsed,
+        0.016,
+        0.5,
+        this.dinoSanctuaryState
+      );
     } else if (Math.hypot(x - VEHICLE_GARAGE_CENTER.x, z - VEHICLE_GARAGE_CENTER.z) < 22) {
       // Dreamline Vehicle Spawning Garage: look North into the 3 open bays, marquee sign & illuminated spawn turntable pad!
       this.camYaw = 0.02;
@@ -6284,6 +7734,11 @@ export class DreamlineEngine {
       return;
     }
 
+    if (this.activeVehicle === 'aetheria_v01') {
+      this.exitAetheriaV01();
+      return;
+    }
+
     if (this.activeVehicle === 'vault_car') {
       this.exitVaultCar();
       return;
@@ -6390,11 +7845,12 @@ export class DreamlineEngine {
       this.cabinWalkZ = -1.2;
       this.cabinWalkX = 0;
       this.isSitting = false;
-      this.trainState = { ...this.trainState, dwellHold: true };
+      this.trainState = { ...this.trainState, dwellHold: true, callTarget: null };
+      this.prevTrainCallArrived = false;
       this.audio.playStationChime();
       this.audio.playDoorChime();
       recordCompanionMilestone(this.companionMemory, 'train', 'Boarded the Dreamline Scenic Express with Frosty.');
-      this.showNotice('Boarded Dreamline Scenic Express — Select your stops & destination');
+      this.showNotice('Boarded Dreamline Scenic Express — Select your stops or tap Sky Bridge 36.5m!');
       this.speakCompanion('train', true);
       this.callbacks.onModeChangeRequest('route_select');
       this.emitHudSnapshot();
@@ -6783,6 +8239,11 @@ export class DreamlineEngine {
       return;
     }
 
+    if (prompt.kind === 'aetheria_v01_drive') {
+      this.boardAetheriaV01();
+      return;
+    }
+
     if (prompt.kind === 'frosty_igloo') {
       const seat = this.personalHome.frostyIglooSeat;
       if (!this.companionState.restingInIgloo) {
@@ -6852,13 +8313,10 @@ export class DreamlineEngine {
     }
 
     if (prompt.kind === 'jurassic_gate_toggle') {
-      this.dinosaurIslandState = toggleJurassicGate(this.dinosaurIslandState);
+      const explicitIdx = prompt.metaId === 'north_gate' ? 2 : undefined;
+      this.dinosaurIslandState = toggleJurassicGate(this.dinosaurIslandState, explicitIdx);
       this.audio.playStationChime();
-      this.showNotice(
-        this.dinosaurIslandState.gateTargetOpen
-          ? 'Jurassic Park Grand Gates Swinging WIDE OPEN!'
-          : 'Jurassic Park Grand Gates Closing!'
-      );
+      this.showNotice(this.dinosaurIslandState.statusLine);
       this.emitHudSnapshot();
       return;
     }
@@ -7039,15 +8497,20 @@ export class DreamlineEngine {
 
     if (canBoardTrain(this.trainState, this.playerX, this.playerZ)) {
       const station = STATIONS[this.trainState.currentStationIndex];
+      const arrivedForCall = Boolean(this.trainState.callTarget?.arrived);
       return {
         id: 'board_local_train',
         kind: 'train_board',
         label: `Board ${this.trainState.trainName} (${this.trainState.trainNumber})`,
-        sublabel: station ? `${station.name} · Choose Stops, Driver Mode & Ticket` : 'Choose Stops & Driver Mode',
+        sublabel: arrivedForCall
+          ? `Arrived for your pickup (${this.trainState.callTarget?.label}) · Press E to Board!`
+          : station
+            ? `${station.name} · Choose Stops, Driver Mode & Ticket`
+            : 'Choose Stops & Driver Mode',
         x: this.trainState.worldX,
-        y: 1.5,
+        y: sampleRailway(this.trainState.t).y + 1.5,
         z: this.trainState.worldZ,
-        radius: 13.5,
+        radius: 14.5,
       };
     }
 
@@ -7260,6 +8723,22 @@ export class DreamlineEngine {
       };
     }
 
+    if (
+      Boolean(this.aetheriaV01State.inVault) === this.homeVaultState.inVault &&
+      Math.hypot(this.playerX - this.aetheriaV01State.x, this.playerZ - this.aetheriaV01State.z) <= 5.2
+    ) {
+      return {
+        id: 'aetheria_v01_drive_prompt',
+        kind: 'aetheria_v01_drive',
+        label: 'Drive & Fly AETHERIA V-01 Sky Hypercar',
+        sublabel: 'Ground Hypercar ↔ VTOL Flight [F] · Doors [O] · Press [E]',
+        x: this.aetheriaV01State.x,
+        y: this.aetheriaV01State.y + 1.0,
+        z: this.aetheriaV01State.z,
+        radius: 5.2,
+      };
+    }
+
     const scaleMetrics = getScaleGameplayMetrics(
       this.icelandState.playerScale,
       this.isSitting,
@@ -7331,7 +8810,45 @@ export class DreamlineEngine {
 
     // 2. Step Train & Rural Bus (Auto Pilot, Mobile Dispatch, or Manual Driver Mode)
     if (this.mode !== 'paused') {
-      if (this.activeVehicle === 'train' && this.trainDriverMode) {
+      if (this.inUndergroundRoad && this.activeVehicle === 'train') {
+        if (!this.undergroundRailState) {
+          this.undergroundRailState = createUndergroundRailState(
+            getNearestUndergroundPortal(this.playerX, this.playerZ).id
+          );
+        }
+        const manualThrottle = this.mode === 'playing' ? combined.forward : 0;
+        const manualSteer = this.mode === 'playing' ? combined.right : 0;
+        if (Math.abs(manualThrottle) > 0.08) {
+          this.trainCruiseActive = false;
+          this.trainManualBrake = false;
+        }
+        const keyBrake = this.mode === 'playing' && this.keysHeld.has('Space');
+        if (keyBrake) {
+          this.trainDriverNotch = 0;
+          this.trainCruiseActive = true;
+        }
+        const trainBrake = this.trainManualBrake || keyBrake;
+        const cruiseTarget = this.trainCruiseActive
+          ? TRAIN_DRIVER_NOTCH_MPS[this.trainDriverNotch]
+          : null;
+        this.undergroundRailState = stepUndergroundRail(
+          this.undergroundRailState,
+          manualThrottle,
+          manualSteer,
+          trainBrake,
+          dt,
+          cruiseTarget
+        );
+        this.trainState = {
+          ...this.trainState,
+          worldX: this.undergroundRailState.x,
+          worldZ: this.undergroundRailState.z,
+          heading: this.undergroundRailState.heading,
+          speedKmh: this.undergroundRailState.speedKmh,
+          phase: this.undergroundRailState.speedKmh > 1 ? 'cruising' : 'stopped',
+          doorOpen: this.trainManualDoors && this.undergroundRailState.speedKmh < 2 ? 1 : 0,
+        };
+      } else if (this.activeVehicle === 'train' && this.trainDriverMode) {
         const manualThrottle = this.mode === 'playing' ? combined.forward : 0;
         if (Math.abs(manualThrottle) > 0.08) {
           this.trainCruiseActive = false;
@@ -8068,21 +9585,42 @@ export class DreamlineEngine {
             if (onWater) {
               this.transportMode = 'walk';
               const waterSurfaceY = effWaterLevel - 0.52 * this.icelandState.playerScale;
-              if (isOceanAt(this.playerX, this.playerZ)) {
-                const diveDown =
-                  this.swimDiveHold === 1 ||
-                  this.keysHeld.has('KeyX') ||
-                  this.keysHeld.has('ControlLeft');
-                const swimUp = this.swimDiveHold === -1 || this.keysHeld.has('Space');
-                if (diveDown) {
-                  this.swimDiveDepth = Math.min(8.5, this.swimDiveDepth + 3.4 * dt);
-                } else if (swimUp) {
-                  this.swimDiveDepth = Math.max(0, this.swimDiveDepth - 4.2 * dt);
-                }
-              } else {
-                this.swimDiveDepth = 0;
+              const maxWaterDive = Math.min(
+                18.5,
+                Math.max(0, waterSurfaceY - (groundY + 0.85))
+              );
+              const diveKeyHeld =
+                this.swimDiveHold === 1 ||
+                this.keysHeld.has('KeyQ') ||
+                this.keysHeld.has('KeyX') ||
+                this.keysHeld.has('KeyC') ||
+                this.keysHeld.has('ControlLeft') ||
+                this.keysHeld.has('ControlRight');
+              const surfaceKeyHeld =
+                this.swimDiveHold === -1 ||
+                this.keysHeld.has('Space') ||
+                this.keysHeld.has('KeyE');
+              const swimmingForward =
+                combined.forward > 0.25 ||
+                this.keysHeld.has('KeyW') ||
+                this.keysHeld.has('ArrowUp');
+
+              if (diveKeyHeld) {
+                this.swimDiveDepth = Math.min(maxWaterDive, this.swimDiveDepth + 4.8 * dt);
+              } else if (surfaceKeyHeld) {
+                this.swimDiveDepth = Math.max(0, this.swimDiveDepth - 5.4 * dt);
+              } else if (swimmingForward && this.camPitch > 0.36 && maxWaterDive > 0.4) {
+                // Smooth look-down diving when swimming forward and pitching camera down!
+                const diveRate = Math.min(4.2, (this.camPitch - 0.32) * 5.2);
+                this.swimDiveDepth = Math.min(maxWaterDive, this.swimDiveDepth + diveRate * dt);
+              } else if (swimmingForward && this.camPitch < -0.30 && this.swimDiveDepth > 0) {
+                const riseRate = Math.min(4.8, (-this.camPitch - 0.26) * 5.6);
+                this.swimDiveDepth = Math.max(0, this.swimDiveDepth - riseRate * dt);
+              } else if (this.swimDiveDepth > maxWaterDive) {
+                this.swimDiveDepth = maxWaterDive;
               }
-              const minSwimY = groundY + 0.95;
+
+              const minSwimY = groundY + 0.85;
               this.playerY = Math.max(
                 minSwimY,
                 waterSurfaceY - this.swimDiveDepth + (this.swimDiveDepth < 0.2 ? this.jumpState.offsetY : 0)
@@ -8092,12 +9630,12 @@ export class DreamlineEngine {
                 this.showNotice(
                   floodedHere
                     ? 'Swimming through Floodwater · Use WASD / Joystick to swim!'
-                    : 'Swimming in clear Ocean · Hold X/Ctrl or Dive button to dive underwater!'
+                    : 'Swimming · Hold Q / X / C / Ctrl (or look down + W) to Dive Underwater · Space to Surface!'
                 );
               }
             } else if (this.playerY > groundY + this.jumpState.offsetY + 0.35 && !this.jumpState.isAirborne) {
               this.swimDiveDepth = 0;
-              // Smooth gravity drop off skyscrapers
+              // Smooth gravity drop off skyscrapers & high sky bridge
               this.playerY = Math.max(groundY, this.playerY - 18.0 * dt);
             } else {
               this.swimDiveDepth = 0;
@@ -8289,7 +9827,7 @@ export class DreamlineEngine {
       this.isSwimming = false;
       this.playerX = this.trainState.worldX;
       this.playerZ = this.trainState.worldZ;
-      this.playerY = 1.6;
+      this.playerY = this.inUndergroundRoad ? UNDERGROUND_ROAD_FLOOR_Y + 1.6 : 1.6;
       this.playerHeading = this.trainState.heading;
       // Walk freely inside the passenger carriage aisle in Cabin Walk view!
       if (this.mode === 'playing' && this.trainViewMode === 'cabin') {
@@ -8310,9 +9848,11 @@ export class DreamlineEngine {
       this.playerX = this.busState.worldX;
       this.playerZ = this.busState.worldZ;
       this.playerY =
-        (this.homeVaultState.inVault
-          ? vaultFloorYAt(this.busState.worldX, this.busState.worldZ)
-          : walkableHeightAt(this.busState.worldX, this.busState.worldZ)) + 1.4;
+        (this.inUndergroundRoad
+          ? UNDERGROUND_ROAD_FLOOR_Y
+          : this.homeVaultState.inVault
+            ? vaultFloorYAt(this.busState.worldX, this.busState.worldZ)
+            : walkableHeightAt(this.busState.worldX, this.busState.worldZ)) + 1.4;
       this.playerHeading = this.busState.heading;
     } else if (this.activeVehicle === 'sky_explorer') {
       this.isSwimming = false;
@@ -8332,8 +9872,16 @@ export class DreamlineEngine {
         descend,
         isSprinting,
         dt,
-        this.homeVaultState.inVault ? vaultFloorYAt : undefined,
-        this.homeVaultState.inVault ? VAULT_CEILING_Y - 2.4 : undefined,
+        this.inUndergroundRoad
+          ? () => UNDERGROUND_ROAD_FLOOR_Y
+          : this.homeVaultState.inVault
+            ? vaultFloorYAt
+            : undefined,
+        this.inUndergroundRoad
+          ? UNDERGROUND_ROAD_CEILING_Y - 2.6
+          : this.homeVaultState.inVault
+            ? VAULT_CEILING_Y - 2.4
+            : undefined,
         this.camPitch
       );
       const skyTunnel =
@@ -8394,8 +9942,16 @@ export class DreamlineEngine {
         isSprinting,
         true,
         dt,
-        this.homeVaultState.inVault ? vaultFloorYAt : undefined,
-        this.homeVaultState.inVault ? VAULT_CEILING_Y - 2.8 : undefined,
+        this.inUndergroundRoad
+          ? () => UNDERGROUND_ROAD_FLOOR_Y
+          : this.homeVaultState.inVault
+            ? vaultFloorYAt
+            : undefined,
+        this.inUndergroundRoad
+          ? UNDERGROUND_ROAD_CEILING_Y - 2.8
+          : this.homeVaultState.inVault
+            ? VAULT_CEILING_Y - 2.8
+            : undefined,
         this.camPitch
       );
       const heliTunnel =
@@ -8478,6 +10034,68 @@ export class DreamlineEngine {
         this.container.dataset.inHomeVault = 'true';
         this.audio.playDoorChime();
         this.showNotice('Drove The Tumbler Batmobile straight into the Superhero House Secret Tunnel!');
+      }
+    } else if (this.activeVehicle === 'aetheria_v01') {
+      this.isSwimming = false;
+      const inFlightMode = this.aetheriaV01State.mode === 'flight';
+      const boostHeld = this.mode === 'playing' && isSprinting;
+      this.aetheriaBoostActive = boostHeld;
+      const ascendHeld =
+        this.mode === 'playing' &&
+        inFlightMode &&
+        (this.keysHeld.has('Space') || this.keysHeld.has('KeyR') || this.vtolVerticalAscend);
+      const descendHeld =
+        this.mode === 'playing' &&
+        inFlightMode &&
+        (this.keysHeld.has('ControlLeft') ||
+          this.keysHeld.has('ControlRight') ||
+          this.keysHeld.has('KeyQ') ||
+          this.vtolVerticalDescend);
+      const braking = this.mode === 'playing' && !inFlightMode && this.keysHeld.has('Space');
+      const aethStep = stepAetheriaV01(
+        this.aetheriaV01State,
+        {
+          forward: this.mode === 'playing' ? combined.forward : 0,
+          turn: this.mode === 'playing' ? -combined.right : 0,
+          ascend: ascendHeld,
+          descend: descendHeld,
+          boost: boostHeld,
+          brake: braking,
+          lookPitchRad: inFlightMode ? this.camPitch : undefined,
+        },
+        dt,
+        true,
+        this.inUndergroundRoad,
+        UNDERGROUND_ROAD_FLOOR_Y,
+        UNDERGROUND_ROAD_CEILING_Y
+      );
+      moveSpeed = Math.abs(this.aetheriaV01State.speed);
+      this.playerX = this.aetheriaV01State.x;
+      this.playerY = this.aetheriaV01State.y + 0.85;
+      this.playerZ = this.aetheriaV01State.z;
+      this.playerHeading = this.aetheriaV01State.heading;
+
+      if (this.homeVaultState.inVault) {
+        const nearSurface = this.aetheriaV01State.y > -9.5;
+        this.setSurfaceGroupsVisible(nearSurface);
+        this.scene.background = nearSurface ? null : new THREE.Color(0x0b1220);
+      }
+
+      if (aethStep.exitedToSurface && this.homeVaultState.inVault) {
+        this.homeVaultState = { ...this.homeVaultState, inVault: false };
+        this.setSurfaceGroupsVisible(true);
+        this.aetheriaV01World.group.visible = true;
+        this.scene.background = null;
+        this.container.dataset.inHomeVault = 'false';
+        this.audio.playStationChime();
+        this.showNotice('Drove AETHERIA V-01 out of the Secret Vault into open sky!');
+      } else if (aethStep.enteredVault && !this.homeVaultState.inVault) {
+        this.homeVaultState = { ...this.homeVaultState, inVault: true };
+        this.homeVaultWorld.chamberGroup.visible = true;
+        this.aetheriaV01World.group.visible = true;
+        this.container.dataset.inHomeVault = 'true';
+        this.audio.playDoorChime();
+        this.showNotice('Drove AETHERIA V-01 into the Secret Underground Vault!');
       }
     } else if (this.activeVehicle === 'vault_car' && this.homeVaultState.activeVaultCarId) {
       this.isSwimming = false;
@@ -8570,8 +10188,8 @@ export class DreamlineEngine {
         descend,
         isSprinting,
         dt,
-        walkableHeightAt,
-        620,
+        this.inUndergroundRoad ? () => UNDERGROUND_ROAD_FLOOR_Y : walkableHeightAt,
+        this.inUndergroundRoad ? UNDERGROUND_ROAD_CEILING_Y - 3.2 : 620,
         this.camPitch
       );
       this.playerX = this.airlinerState.x;
@@ -8597,9 +10215,11 @@ export class DreamlineEngine {
       playerX: this.playerX,
       playerZ: this.playerZ,
     });
+    const prevRescuePhase = this.snowmanRescueState.phase;
     this.snowmanRescueState = rescueOut.state;
-    this.container.dataset.oceanSwimSeconds = this.snowmanRescueState.oceanSwimSeconds.toFixed(1);
-    this.container.dataset.snowmanRescuePhase = this.snowmanRescueState.phase;
+    if (this.snowmanRescueState.phase !== prevRescuePhase) {
+      this.container.dataset.snowmanRescuePhase = this.snowmanRescueState.phase;
+    }
 
     if (rescueOut.justTriggeredRescue) {
       this.audio.playStationChime();
@@ -8691,14 +10311,16 @@ export class DreamlineEngine {
       };
 
       const jeepInVault = Boolean(this.safariJeepState.inVault);
-      stepSafariJeep(
-        this.safariJeepState,
-        expInput,
-        dt,
-        this.weather,
-        this.activeVehicle === 'safari_jeep',
-        jeepInVault ? vaultFloorYAt : undefined
-      );
+      if (this.activeVehicle === 'safari_jeep' || Math.abs(this.safariJeepState.speed) > 0.02) {
+        stepSafariJeep(
+          this.safariJeepState,
+          expInput,
+          dt,
+          this.weather,
+          this.activeVehicle === 'safari_jeep',
+          jeepInVault ? vaultFloorYAt : undefined
+        );
+      }
       if (this.activeVehicle === 'safari_jeep') {
         const jeepTunnel = stepGenericVehicleVaultTunnel({
           x: this.safariJeepState.x,
@@ -8728,18 +10350,31 @@ export class DreamlineEngine {
       }
 
       const bikeInVault = Boolean(this.dirtBikeState.inVault);
-      stepDirtBike(
-        this.dirtBikeState,
-        {
-          ...expInput,
-          rev: this.mode === 'playing' && (this.dirtBikeManualRev || this.keysHeld.has('KeyR')),
-        },
-        dt,
-        this.weather,
-        this.activeVehicle === 'dirt_bike_49cc',
-        this.elapsed,
-        bikeInVault ? vaultFloorYAt : undefined
-      );
+      if (this.activeVehicle === 'dirt_bike_49cc' || Math.abs(this.dirtBikeState.speed) > 0.02 || !this.dirtBikeState.kickstandDown || this.dirtBikeState.wheelieAngle > 0.005) {
+        const dirtBikeWheelieHeld =
+          this.mode === 'playing' &&
+          (this.dirtBikeManualWheelie ||
+            this.keysHeld.has('Space') ||
+            this.keysHeld.has('KeyQ') ||
+            this.keysHeld.has('KeyF'));
+        const dirtBikeBrakeHeld =
+          this.mode === 'playing' &&
+          (this.keysHeld.has('ControlLeft') || this.keysHeld.has('ControlRight'));
+        stepDirtBike(
+          this.dirtBikeState,
+          {
+            ...expInput,
+            brake: dirtBikeBrakeHeld,
+            rev: this.mode === 'playing' && (this.dirtBikeManualRev || this.keysHeld.has('KeyR')),
+            wheelie: dirtBikeWheelieHeld,
+          },
+          dt,
+          this.weather,
+          this.activeVehicle === 'dirt_bike_49cc',
+          this.elapsed,
+          bikeInVault ? vaultFloorYAt : undefined
+        );
+      }
       if (this.activeVehicle === 'dirt_bike_49cc') {
         const bikeTunnel = stepGenericVehicleVaultTunnel({
           x: this.dirtBikeState.x,
@@ -8769,15 +10404,17 @@ export class DreamlineEngine {
       }
 
       const gliderInVault = Boolean(this.hoverGliderState.inVault);
-      stepHoverGlider(
-        this.hoverGliderState,
-        expInput,
-        dt,
-        this.elapsed,
-        this.activeVehicle === 'hover_glider',
-        gliderInVault ? vaultFloorYAt : undefined,
-        gliderInVault ? VAULT_CEILING_Y - 2.0 : undefined
-      );
+      if (this.activeVehicle === 'hover_glider' || this.hoverGliderState.speed > 0.02 || !this.hoverGliderState.onGround) {
+        stepHoverGlider(
+          this.hoverGliderState,
+          expInput,
+          dt,
+          this.elapsed,
+          this.activeVehicle === 'hover_glider',
+          gliderInVault ? vaultFloorYAt : undefined,
+          gliderInVault ? VAULT_CEILING_Y - 2.0 : undefined
+        );
+      }
       if (this.activeVehicle === 'hover_glider' && (this.homeVaultState.inVault || this.hoverGliderState.y < 5.5)) {
         const gliderSpd = Math.hypot(this.hoverGliderState.vx, this.hoverGliderState.vz);
         const gliderVelHeading =
@@ -8812,16 +10449,26 @@ export class DreamlineEngine {
       }
 
       const vtolInVault = Boolean(this.vtolState.inVault);
-      stepVtolAircraft(
-        this.vtolState,
-        expInput,
-        dt,
-        this.elapsed,
-        this.weather,
-        this.activeVehicle === 'vtol_aircraft',
-        vtolInVault ? vaultFloorYAt : undefined,
-        vtolInVault ? VAULT_CEILING_Y - 2.6 : undefined
-      );
+      if (this.activeVehicle === 'vtol_aircraft' || !this.vtolState.onGround || this.vtolState.speedKmh > 0.1) {
+        stepVtolAircraft(
+          this.vtolState,
+          expInput,
+          dt,
+          this.elapsed,
+          this.weather,
+          this.activeVehicle === 'vtol_aircraft',
+          this.inUndergroundRoad
+            ? () => UNDERGROUND_ROAD_FLOOR_Y
+            : vtolInVault
+              ? vaultFloorYAt
+              : undefined,
+          this.inUndergroundRoad
+            ? UNDERGROUND_ROAD_CEILING_Y - 2.8
+            : vtolInVault
+              ? VAULT_CEILING_Y - 2.6
+              : undefined
+        );
+      }
       if (this.activeVehicle === 'vtol_aircraft' && (this.homeVaultState.inVault || this.vtolState.y < 5.5)) {
         const vtolSpeed = Math.hypot(this.vtolState.vx, this.vtolState.vz);
         const vtolVelHeading = vtolSpeed > 0.2 ? Math.atan2(this.vtolState.vx, this.vtolState.vz) : this.vtolState.heading;
@@ -8851,15 +10498,17 @@ export class DreamlineEngine {
         );
       }
 
-      stepJetSki(
-        this.sportJetSkiState,
-        expInput,
-        dt,
-        this.elapsed,
-        this.weather,
-        this.activeVehicle === 'jetski_sport',
-        this.sportJetSkiState.inVault ? vaultFloorYAt : undefined
-      );
+      if (this.activeVehicle === 'jetski_sport' || Math.abs(this.sportJetSkiState.speed) > 0.02) {
+        stepJetSki(
+          this.sportJetSkiState,
+          expInput,
+          dt,
+          this.elapsed,
+          this.weather,
+          this.activeVehicle === 'jetski_sport',
+          this.sportJetSkiState.inVault ? vaultFloorYAt : undefined
+        );
+      }
       if (this.activeVehicle === 'jetski_sport') {
         const skiTunnel = stepGenericVehicleVaultTunnel({
           x: this.sportJetSkiState.x,
@@ -8885,15 +10534,17 @@ export class DreamlineEngine {
         );
       }
 
-      stepJetSki(
-        this.perfJetSkiState,
-        expInput,
-        dt,
-        this.elapsed,
-        this.weather,
-        this.activeVehicle === 'jetski_perf',
-        this.perfJetSkiState.inVault ? vaultFloorYAt : undefined
-      );
+      if (this.activeVehicle === 'jetski_perf' || Math.abs(this.perfJetSkiState.speed) > 0.02) {
+        stepJetSki(
+          this.perfJetSkiState,
+          expInput,
+          dt,
+          this.elapsed,
+          this.weather,
+          this.activeVehicle === 'jetski_perf',
+          this.perfJetSkiState.inVault ? vaultFloorYAt : undefined
+        );
+      }
       if (this.activeVehicle === 'jetski_perf') {
         const skiTunnel = stepGenericVehicleVaultTunnel({
           x: this.perfJetSkiState.x,
@@ -8983,30 +10634,9 @@ export class DreamlineEngine {
           ? this.perfJetSkiState.speedKmh
           : 0;
 
-      stepWildlifeEcosystem(
-        this.wildlifeActors,
-        dt,
-        this.elapsed,
-        this.timeHours,
-        this.playerX,
-        this.playerZ,
-        this.activeVehicle !== 'none',
-        activeVehicleSpeed
-      );
-      this.wildlifeEcosystemWorld.update(this.wildlifeActors, this.elapsed);
-
-      // Update Wildlife Observation Viewfinder target & auto-discover nearby animals (< 28m)
-      const camLookHeading = this.camYaw + Math.PI;
-      this.wildlifeViewfinderTarget = findWildlifeInViewfinder(
-        this.wildlifeActors,
-        this.playerX,
-        this.playerZ,
-        this.activeVehicle !== 'none' ? this.playerHeading : camLookHeading,
-        72
-      );
-      if (this.wildlifeViewfinderTarget && this.wildlifeViewfinderTarget.distanceM < 28) {
-        this.wildlifeDiscoveredIds.add(this.wildlifeViewfinderTarget.speciesId);
-      }
+      // Wildlife disabled per user request to eliminate screen clutter & CPU/GPU draw-call overhead
+      this.wildlifeEcosystemWorld.root.visible = false;
+      this.wildlifeViewfinderTarget = null;
 
       // Dynamic Expedition Vehicle & Wildlife Spatial Web Audio
       const expAudioVehicle =
@@ -9047,8 +10677,8 @@ export class DreamlineEngine {
         speedKmh: activeVehicleSpeed,
         throttle: expThrottle,
         surfaceOrWaveIntensity: expSurfaceInt,
-        nearestWildlifeSpecies: this.wildlifeViewfinderTarget?.speciesId ?? null,
-        nearestWildlifeDistM: this.wildlifeViewfinderTarget?.distanceM ?? 999,
+        nearestWildlifeSpecies: null,
+        nearestWildlifeDistM: 999,
       });
     }
 
@@ -9142,7 +10772,24 @@ export class DreamlineEngine {
       }
     }
 
-    // 5. Atmosphere, Extreme Storm Simulation, Lighting, Sky, Architecture, Regions, Home, Vehicles
+    // 5. Atmosphere, Dynamic Natural Rain Climate, Extreme Storm Simulation, Lighting, Sky, Architecture, Regions, Home, Vehicles
+    if (this.mode === 'playing') {
+      const playerInOcean = isOceanAt(this.playerX, this.playerZ);
+      const playerOceanBiome = playerInOcean ? getOceanBiomeAt(this.playerX, this.playerZ).id : null;
+      const climateStep = stepDynamicClimate(
+        this.dynamicClimateState,
+        dt,
+        this.weather,
+        playerInOcean,
+        playerOceanBiome
+      );
+      if (climateStep.changed) {
+        this.setWeather(climateStep.nextWeather, true);
+        if (climateStep.notice) {
+          this.showNotice(climateStep.notice);
+        }
+      }
+    }
     this.extremeWeatherState = stepExtremeWeatherState(this.extremeWeatherState, this.weather, dt);
     if (this.extremeWeatherState.thunderTriggered && this.mode !== 'paused') {
       this.audio.playThunderClap(this.extremeWeatherState.thunderIntensity);
@@ -9261,33 +10908,44 @@ export class DreamlineEngine {
       this.activeVehicle === 'train' && trainGradeNow === 'subway_tunnel';
 
     if (!this.inUndergroundCave && !this.inUndergroundMetro && !this.homeVaultState.inVault) {
-      // Underwater Ocean Atmosphere & Living Marine Ecosystem
-      const inOceanZone = isOceanAt(this.camera.position.x, this.camera.position.z);
+      // Underwater Ocean Atmosphere & Living 3-Ocean Marine Ecosystem (Coral Reef / Deep Trench / Arctic Ice Sea)
+      const inOceanSurface = isOceanAt(this.camera.position.x, this.camera.position.z);
+      const inOceanZone =
+        inOceanSurface ||
+        (this.isSwimming && this.swimDiveDepth > 0.22);
       this.underwaterAtmo = computeUnderwaterAtmosphere(
         this.camera.position.y,
         inOceanZone,
-        palette.nightDarkness
+        palette.nightDarkness,
+        WATER_LEVEL,
+        this.camera.position.x,
+        this.camera.position.z
       );
-      if (this.mode !== 'paused') {
-        stepMarineLifeActors(
-          this.marineLifeActors,
+      const showMarineWorld =
+        inOceanZone || this.underwaterAtmo.submerged || this.activeVehicle === 'submarine';
+      this.underwaterOceanWorld.root.visible = showMarineWorld;
+      if (showMarineWorld || this.underwaterOceanWorld.surfaceIceGroup.visible) {
+        if (showMarineWorld && this.mode !== 'paused') {
+          stepMarineLifeActors(
+            this.marineLifeActors,
+            dt,
+            this.elapsed,
+            this.submarineState.x,
+            this.submarineState.y,
+            this.submarineState.z,
+            this.activeVehicle === 'submarine'
+          );
+        }
+        this.underwaterOceanWorld.update({
+          elapsed: this.elapsed,
           dt,
-          this.elapsed,
-          this.submarineState.x,
-          this.submarineState.y,
-          this.submarineState.z,
-          this.activeVehicle === 'submarine'
-        );
+          atmosphere: this.underwaterAtmo,
+          actors: this.marineLifeActors,
+          cameraX: this.camera.position.x,
+          cameraY: this.camera.position.y,
+          cameraZ: this.camera.position.z,
+        });
       }
-      this.underwaterOceanWorld.update({
-        elapsed: this.elapsed,
-        dt,
-        atmosphere: this.underwaterAtmo,
-        actors: this.marineLifeActors,
-        cameraX: this.camera.position.x,
-        cameraY: this.camera.position.y,
-        cameraZ: this.camera.position.z,
-      });
 
       if (this.underwaterAtmo.submerged) {
         this.skyWater.group.visible = false;
@@ -9314,6 +10972,21 @@ export class DreamlineEngine {
       } else {
         this.skyWater.group.visible = true;
         this.sceneBgColor.setRGB(palette.midSky.r, palette.midSky.g, palette.midSky.b);
+        if (inOceanSurface) {
+          const oceanSurfaceOverlay = computeOceanSurfaceClimateOverlay(
+            true,
+            this.underwaterAtmo.biomeId,
+            palette.nightDarkness
+          );
+          if (oceanSurfaceOverlay.blendStrength > 0.01) {
+            this.oceanSurfaceFogCol.setHex(oceanSurfaceOverlay.fogTintHex);
+            this.oceanSurfaceSkyCol.setHex(oceanSurfaceOverlay.skyTintHex);
+            this.fog.color.lerp(this.oceanSurfaceFogCol, oceanSurfaceOverlay.blendStrength);
+            this.fog.density *= oceanSurfaceOverlay.fogDensityMul;
+            this.hemiLight.color.lerp(this.oceanSurfaceSkyCol, oceanSurfaceOverlay.blendStrength * 0.7);
+            this.sunLight.intensity *= oceanSurfaceOverlay.sunIntensityMul;
+          }
+        }
         this.skyWater.update(
           this.elapsed,
           dt,
@@ -9372,6 +11045,20 @@ export class DreamlineEngine {
         trainRegion,
         this.manualTemperatureC
       );
+      const undergroundTrainPose =
+        this.inUndergroundRoad && this.activeVehicle === 'train' && this.undergroundRailState
+          ? {
+              leadX: this.undergroundRailState.x,
+              leadY: UNDERGROUND_ROAD_FLOOR_Y,
+              leadZ: this.undergroundRailState.z,
+              leadHeading: this.undergroundRailState.heading,
+              rearX: this.undergroundRailState.rearX,
+              rearY: UNDERGROUND_ROAD_FLOOR_Y,
+              rearZ: this.undergroundRailState.rearZ,
+              rearHeading: this.undergroundRailState.rearHeading,
+              speedMps: this.undergroundRailState.speed,
+            }
+          : null;
       this.trainRig.update(
         this.trainState,
         dt,
@@ -9384,7 +11071,8 @@ export class DreamlineEngine {
         _skyCol.getHex(),
         this.renderer.getPixelRatio(),
         isSteamVisible,
-        palette.nightDarkness
+        palette.nightDarkness,
+        undergroundTrainPose
       );
 
       const distToHome = Math.hypot(
@@ -9414,210 +11102,456 @@ export class DreamlineEngine {
         this.playerZ,
         this.weather
       );
-      this.vehiclesWorld.syncBus(this.busState, this.elapsed, worldGlow);
-      this.vehiclesWorld.syncBoats(this.boats, this.elapsed);
+      this.adventureSkyBridgeWorld.update(this.elapsed, worldGlow);
+      this.undergroundRoadWorld.update(this.elapsed);
 
-      const distToForest = Math.hypot(
-        this.playerX - ENCHANTED_FOREST_CENTER.x,
-        this.playerZ - ENCHANTED_FOREST_CENTER.z
-      );
-      const distToCamper = Math.hypot(
-        this.playerX - this.camperState.x,
-        this.playerZ - this.camperState.z
-      );
-      this.enchantedForest.group.visible =
-        this.activeVehicle === 'camper' ||
-        distToForest < 175 ||
-        distToCamper < 110 ||
-        this.heroState.isFlying ||
-        this.elapsed < 0.25;
-      if (
-        this.activeVehicle === 'camper' ||
-        distToForest < 155 ||
-        distToCamper < 95 ||
-        this.elapsed < 0.25
-      ) {
-        this.enchantedForest.update(
-          this.camperState,
-          this.elapsed,
-          dt,
-          this.playerX,
-          this.playerZ,
-          worldGlow
+      // Notify player immediately when their on-demand Trackside Train Call arrives anywhere on the track!
+      if (this.trainState.callTarget?.arrived && !this.prevTrainCallArrived) {
+        this.prevTrainCallArrived = true;
+        this.audio.playStationChime();
+        this.audio.playDoorChime();
+        this.showNotice(
+          `Dreamline Express DL-402 arrived at ${this.trainState.callTarget.label}! Press E to board`
         );
+        this.emitHudSnapshot();
       }
 
-      const isFireflyWindow = this.timeHours <= 6.2 || this.timeHours >= 17.2;
-      if (isFireflyWindow) {
-        this.firefliesWorld.update(
-          this.elapsed,
-          dt,
-          this.timeHours,
-          this.weather,
-          this.renderer.getPixelRatio()
-        );
-      } else {
-        this.firefliesWorld.group.visible = false;
+      // Tri-Modal Underground Path (Land · Rail · Air) physics & seamless surface/underground portal transitions
+      if (this.undergroundPortalCooldown > 0) {
+        this.undergroundPortalCooldown = Math.max(0, this.undergroundPortalCooldown - dt);
       }
-
-      this.wildlifeWorld.update(
-        this.elapsed,
-        dt,
-        this.timeHours,
-        this.weather,
-        this.season,
-        this.playerX,
-        this.playerZ
-      );
-      if (this.birdFlockingWorld.group.visible) {
-        const flockStats = this.birdFlockingWorld.update(
-          this.elapsed,
-          dt,
-          this.timeHours,
-          this.weather,
-          this.season,
-          this.playerX,
-          this.playerZ
-        );
-        if (flockStats.activeFlocks !== this.lastFlockCountAttr) {
-          this.lastFlockCountAttr = flockStats.activeFlocks;
-          this.container.dataset.flockCount = String(flockStats.activeFlocks);
-        }
-        if (flockStats.activeBirds !== this.lastFlockBirdsAttr) {
-          this.lastFlockBirdsAttr = flockStats.activeBirds;
-          this.container.dataset.flockBirds = String(flockStats.activeBirds);
-        }
-      }
-      this.peopleSystem.update(this.elapsed, dt, this.playerX, this.playerZ);
-
-      // Live 3D Navigation Guide
-      if (this.navTarget) {
-        const navState = computeNavigationState(
-          this.playerX,
-          this.playerZ,
-          this.playerHeading,
-          this.navTarget
-        );
-        if (navState.arrived) {
-          const arrivedName = this.navTarget.label;
-          this.navTarget = null;
-          this.navigationGuide.update(this.playerX, this.playerY, this.playerZ, null, this.elapsed);
-          this.audio.playStationChime();
-          this.showNotice(`Arrived at ${arrivedName}!`);
+      if (this.inUndergroundRoad) {
+        this.isSwimming = false;
+        const domain = getUndergroundVehicleDomain(this.activeVehicle);
+        if (this.activeVehicle === 'train' && this.undergroundRailState) {
+          this.playerX = this.undergroundRailState.x;
+          this.playerY = UNDERGROUND_ROAD_FLOOR_Y + 1.6;
+          this.playerZ = this.undergroundRailState.z;
+          this.playerHeading = this.undergroundRailState.heading;
+        } else if (this.activeVehicle === 'airliner') {
+          const ac = clampAirVehicleToUndergroundPath(
+            this.airlinerState.x,
+            this.airlinerState.y,
+            this.airlinerState.z,
+            3.6,
+            1.6,
+            3.2
+          );
+          this.airlinerState.x = ac.x;
+          this.airlinerState.y = ac.y;
+          this.airlinerState.z = ac.z;
+          this.airlinerState.altitudeM = Math.max(0, ac.y - UNDERGROUND_ROAD_FLOOR_Y);
+          this.playerX = ac.x;
+          this.playerY = ac.y + 2.4;
+          this.playerZ = ac.z;
+        } else if (this.activeVehicle === 'sky_explorer') {
+          const ac = clampAirVehicleToUndergroundPath(
+            this.skyExplorerState.x,
+            this.skyExplorerState.y,
+            this.skyExplorerState.z,
+            2.4,
+            1.2,
+            2.6
+          );
+          this.skyExplorerState.x = ac.x;
+          this.skyExplorerState.y = ac.y;
+          this.skyExplorerState.z = ac.z;
+          this.skyExplorerState.altitudeM = Math.max(0, ac.y - UNDERGROUND_ROAD_FLOOR_Y);
+          this.playerX = ac.x;
+          this.playerY = ac.y;
+          this.playerZ = ac.z;
+        } else if (this.activeVehicle === 'orange_heli') {
+          const ac = clampAirVehicleToUndergroundPath(
+            this.orangeHeliState.x,
+            this.orangeHeliState.y,
+            this.orangeHeliState.z,
+            2.6,
+            1.2,
+            2.8
+          );
+          this.orangeHeliState.x = ac.x;
+          this.orangeHeliState.y = ac.y;
+          this.orangeHeliState.z = ac.z;
+          this.orangeHeliState.altitudeM = Math.max(0, ac.y - UNDERGROUND_ROAD_FLOOR_Y);
+          this.playerX = ac.x;
+          this.playerY = ac.y;
+          this.playerZ = ac.z;
+        } else if (this.activeVehicle === 'vtol_aircraft') {
+          const ac = clampAirVehicleToUndergroundPath(
+            this.vtolState.x,
+            this.vtolState.y,
+            this.vtolState.z,
+            2.8,
+            0.4,
+            2.8
+          );
+          this.vtolState.x = ac.x;
+          this.vtolState.y = ac.y;
+          this.vtolState.z = ac.z;
+          this.vtolState.aglM = Math.max(0, ac.y - UNDERGROUND_ROAD_FLOOR_Y);
+          this.playerX = ac.x;
+          this.playerY = ac.y;
+          this.playerZ = ac.z;
+        } else if (this.activeVehicle === 'aetheria_v01') {
+          const isFlyingAeth =
+            this.aetheriaV01State.mode === 'flight' ||
+            this.aetheriaV01State.mode === 'transforming_to_flight' ||
+            this.aetheriaV01State.mode === 'transforming_to_ground';
+          const ac = clampAirVehicleToUndergroundPath(
+            this.aetheriaV01State.x,
+            isFlyingAeth ? this.aetheriaV01State.y : UNDERGROUND_ROAD_FLOOR_Y,
+            this.aetheriaV01State.z,
+            2.0,
+            isFlyingAeth ? 0.6 : 0,
+            2.6
+          );
+          this.aetheriaV01State.x = ac.x;
+          this.aetheriaV01State.z = ac.z;
+          this.aetheriaV01State.y = isFlyingAeth ? ac.y : UNDERGROUND_ROAD_FLOOR_Y;
+          this.playerX = ac.x;
+          this.playerY = this.aetheriaV01State.y + 0.85;
+          this.playerZ = ac.z;
+        } else if (this.activeVehicle === 'hover_glider') {
+          const ac = clampAirVehicleToUndergroundPath(
+            this.hoverGliderState.x,
+            this.hoverGliderState.y,
+            this.hoverGliderState.z,
+            1.6,
+            0.45,
+            2.0
+          );
+          this.hoverGliderState.x = ac.x;
+          this.hoverGliderState.y = ac.y;
+          this.hoverGliderState.z = ac.z;
+          this.playerX = ac.x;
+          this.playerY = ac.y;
+          this.playerZ = ac.z;
         } else {
-          this.navigationGuide.update(
-            this.playerX,
-            this.playerY,
-            this.playerZ,
-            this.navTarget,
-            this.elapsed
-          );
-        }
-      } else {
-        this.navigationGuide.update(this.playerX, this.playerY, this.playerZ, null, this.elapsed);
-      }
-
-      this.midnightPortal.update(this.timeHours, this.elapsed);
-
-      // Zone-based distance culling & distant update skipping for far biomes & offshore islands
-      const isHighAltitude =
-        this.heroState.isFlying ||
-        this.activeVehicle === 'airliner' ||
-        this.activeVehicle === 'sky_explorer';
-      const distToAvs = Math.hypot(
-        this.playerX - AVS_SNOW_HOUSE_CENTER.x,
-        this.playerZ - AVS_SNOW_HOUSE_CENTER.z
-      );
-      this.avsSnowHouse.group.visible = isHighAltitude || distToAvs < 185;
-      this.frozenKingdom.surfaceGroup.visible = isHighAltitude || distToAvs < 210;
-      if (distToAvs < 165 || this.elapsed < 0.25) {
-        this.avsSnowHouse.update(worldGlow);
-      }
-      if (distToAvs < 200 || this.elapsed < 0.25) {
-        this.frozenKingdom.update(this.elapsed, worldGlow, false);
-      }
-
-      const distToAirport = Math.hypot(
-        this.playerX - AIRPORT_CENTER.x,
-        this.playerZ - AIRPORT_CENTER.z
-      );
-      const distToCentralMetro = Math.hypot(this.playerX - 16, this.playerZ - 22.8);
-      this.airportMetroWorld.surfaceGroup.visible =
-        isHighAltitude || distToAirport < 230 || distToCentralMetro < 150 || this.elapsed < 0.25;
-
-      const distToExhibition = Math.hypot(
-        this.playerX - EXHIBITION_ISLAND_CENTER.x,
-        this.playerZ - EXHIBITION_ISLAND_CENTER.z
-      );
-      this.exhibitionComplexWorld.group.visible = isHighAltitude || distToExhibition < 215;
-      if (distToExhibition < 185 || this.elapsed < 0.25) {
-        this.exhibitionComplexWorld.update(
-          this.elapsed,
-          worldGlow,
-          this.playerX,
-          this.playerZ
-        );
-      }
-
-      const distToDesert = Math.hypot(
-        this.playerX - DESERT_BIOME_CENTER.x,
-        this.playerZ - DESERT_BIOME_CENTER.z
-      );
-      this.desertOasisWorld.group.visible = isHighAltitude || distToDesert < 225;
-      if (distToDesert < 195 || this.elapsed < 0.25) {
-        this.desertOasisWorld.update(
-          this.elapsed,
-          dt,
-          worldGlow,
-          this.playerX,
-          this.playerZ
-        );
-      }
-
-      // Animate Dreamline Vehicle Spawning Garage beacon & screen pulse
-      this.vehicleGarageWorld.update(this.elapsed);
-
-      // Step Offshore Enormous Jurassic Park · SSJ Dinosaur Island (18 dinosaurs + 21 wildlife + swinging gate)
-      const distToDino = Math.hypot(
-        this.playerX - DINOSAUR_ISLAND_CENTER.x,
-        this.playerZ - DINOSAUR_ISLAND_CENTER.z
-      );
-      const onDinoIslandNow = isOnDinosaurIsland(this.playerX, this.playerZ);
-      const safariActive = this.activeVehicle === 'safari_car';
-      const safariNearPlayer =
-        Math.hypot(
-          this.playerX - this.dinosaurIslandState.safariCar.x,
-          this.playerZ - this.dinosaurIslandState.safariCar.z
-        ) < 95;
-      this.dinosaurIslandWorld.group.visible =
-        onDinoIslandNow || safariActive || safariNearPlayer || isHighAltitude || distToDino < 980;
-      if (onDinoIslandNow || safariActive || safariNearPlayer || distToDino < 980 || this.elapsed < 0.25) {
-        if (this.mode !== 'paused') {
-          const dinoStep = stepDinosaurIslandState(
-            this.dinosaurIslandState,
-            this.playerX,
-            this.playerZ,
-            onDinoIslandNow,
-            dt,
-            this.timeHours
-          );
-          this.dinosaurIslandState = dinoStep.state;
-          if (dinoStep.events.dinoRoared) {
-            this.audio.playDinoRoar();
+          const clamped = clampToUndergroundRoad(this.playerX, this.playerZ, 1.45);
+          this.playerX = clamped.x;
+          this.playerZ = clamped.z;
+          this.playerY = UNDERGROUND_ROAD_FLOOR_Y;
+          if (this.activeVehicle === 'safari_jeep') {
+            this.safariJeepState.x = clamped.x;
+            this.safariJeepState.z = clamped.z;
+            this.safariJeepState.y = UNDERGROUND_ROAD_FLOOR_Y;
+          } else if (this.activeVehicle === 'dirt_bike_49cc') {
+            this.dirtBikeState.x = clamped.x;
+            this.dirtBikeState.z = clamped.z;
+            this.dirtBikeState.y = UNDERGROUND_ROAD_FLOOR_Y;
+          } else if (this.activeVehicle === 'batmobile') {
+            this.batmobileState.x = clamped.x;
+            this.batmobileState.z = clamped.z;
+            this.batmobileState.y = UNDERGROUND_ROAD_FLOOR_Y;
+          } else if (this.activeVehicle === 'camper') {
+            this.camperState.x = clamped.x;
+            this.camperState.z = clamped.z;
+          } else if (this.activeVehicle === 'safari_car') {
+            this.dinosaurIslandState.safariCar.x = clamped.x;
+            this.dinosaurIslandState.safariCar.z = clamped.z;
+          } else if (this.activeVehicle === 'bus') {
+            this.busState.worldX = clamped.x;
+            this.busState.worldZ = clamped.z;
           }
-          if (dinoStep.events.trianglePlaceDiscovered) {
-            const p = dinoStep.events.trianglePlaceDiscovered;
+        }
+        if (this.undergroundPortalCooldown <= 0) {
+          const exitRadius = domain === 'air' ? 9.5 : domain === 'rail' ? 7.8 : 6.2;
+          const exitPortal = findPortalNearUndergroundExit(this.playerX, this.playerZ, exitRadius);
+          if (exitPortal) {
+            this.exitUndergroundRoad(exitPortal.id);
+          }
+        }
+      } else if (
+        this.undergroundPortalCooldown <= 0 &&
+        !this.homeVaultState.inVault &&
+        !this.inUndergroundCave &&
+        !this.inUndergroundMetro
+      ) {
+        const domain = getUndergroundVehicleDomain(this.activeVehicle);
+        const isAir = domain === 'air';
+        const isRail = domain === 'rail';
+        const surfacePortal = findPortalNearSurface3D(
+          this.playerX,
+          this.playerY,
+          this.playerZ,
+          isAir ? 10.5 : isRail ? 9.5 : 6.4,
+          isAir ? 19.0 : 5.5,
+          walkableHeightAt
+        );
+        if (surfacePortal) {
+          if (isVehicleAllowedInUndergroundRoad(this.activeVehicle)) {
+            this.enterUndergroundRoad(surfacePortal.id);
+          } else {
+            this.undergroundPortalCooldown = 2.5;
             this.showNotice(
-              `Triangle Track ${p.order}/6 · ${p.name} — ${p.subtitle}`
+              'Water vehicles cannot enter the Underground Path — switch to any Land, Rail, or Air vehicle!'
             );
           }
         }
-        this.dinosaurIslandWorld.update(
-          this.dinosaurIslandState,
-          this.elapsed,
-          dt,
-          worldGlow
+      }
+
+      if (this.inUndergroundRoad) {
+        this.sceneBgColor.setHex(0x0b1220);
+        if (this.activeVehicle === 'bus') {
+          this.vehiclesWorld.group.visible = true;
+          this.vehiclesWorld.syncBus(this.busState, this.elapsed, 0.95);
+          const surfaceBusY = walkableHeightWithFloor(
+            this.busState.worldX,
+            this.busState.worldZ,
+            groundHeightAt(this.busState.worldX, this.busState.worldZ)
+          );
+          this.vehiclesWorld.group.position.y = UNDERGROUND_ROAD_FLOOR_Y - surfaceBusY;
+        } else {
+          this.vehiclesWorld.group.position.y = 0;
+        }
+        if (this.activeVehicle === 'camper') {
+          this.enchantedForest.group.visible = true;
+          this.enchantedForest.setCamperOnlyVisible(true);
+          this.enchantedForest.update(this.camperState, this.elapsed, dt, this.playerX, this.playerZ, 0.95);
+          this.enchantedForest.group.position.y =
+            UNDERGROUND_ROAD_FLOOR_Y - groundHeightAt(this.camperState.x, this.camperState.z);
+        } else {
+          this.enchantedForest.group.position.y = 0;
+        }
+        if (this.activeVehicle === 'safari_car') {
+          this.dinosaurIslandWorld.group.visible = true;
+          this.dinosaurIslandWorld.setSafariCarOnlyVisible(true);
+          this.dinosaurIslandWorld.update(this.dinosaurIslandState, this.elapsed, dt, 0.95);
+          const surfaceCarY = Math.max(
+            WATER_LEVEL + 0.15,
+            groundHeightAt(this.dinosaurIslandState.safariCar.x, this.dinosaurIslandState.safariCar.z)
+          );
+          this.dinosaurIslandWorld.group.position.y = UNDERGROUND_ROAD_FLOOR_Y - surfaceCarY;
+        } else {
+          this.dinosaurIslandWorld.group.position.y = 0;
+        }
+      } else {
+        if (this.vehiclesWorld.group.position.y !== 0) {
+          this.vehiclesWorld.group.position.y = 0;
+        }
+        if (this.enchantedForest.group.position.y !== 0) {
+          this.enchantedForest.group.position.y = 0;
+        }
+        if (this.dinosaurIslandWorld.group.position.y !== 0) {
+          this.dinosaurIslandWorld.group.position.y = 0;
+        }
+        this.vehiclesWorld.syncBus(this.busState, this.elapsed, worldGlow);
+        this.vehiclesWorld.syncBoats(this.boats, this.elapsed);
+
+        const distToForest = Math.hypot(
+          this.playerX - ENCHANTED_FOREST_CENTER.x,
+          this.playerZ - ENCHANTED_FOREST_CENTER.z
         );
+        const distToCamper = Math.hypot(
+          this.playerX - this.camperState.x,
+          this.playerZ - this.camperState.z
+        );
+        this.enchantedForest.group.visible =
+          this.activeVehicle === 'camper' ||
+          distToForest < 175 ||
+          distToCamper < 110 ||
+          this.heroState.isFlying ||
+          this.elapsed < 0.25;
+        if (
+          this.activeVehicle === 'camper' ||
+          distToForest < 155 ||
+          distToCamper < 95 ||
+          this.elapsed < 0.25
+        ) {
+          this.enchantedForest.update(
+            this.camperState,
+            this.elapsed,
+            dt,
+            this.playerX,
+            this.playerZ,
+            worldGlow
+          );
+        }
+
+        const isFireflyWindow = this.timeHours <= 6.2 || this.timeHours >= 17.2;
+        if (isFireflyWindow) {
+          this.firefliesWorld.update(
+            this.elapsed,
+            dt,
+            this.timeHours,
+            this.weather,
+            this.renderer.getPixelRatio()
+          );
+        } else {
+          this.firefliesWorld.group.visible = false;
+        }
+
+        this.wildlifeWorld.group.visible = false;
+        if (this.birdFlockingWorld.group.visible) {
+          const flockStats = this.birdFlockingWorld.update(
+            this.elapsed,
+            dt,
+            this.timeHours,
+            this.weather,
+            this.season,
+            this.playerX,
+            this.playerZ
+          );
+          if (flockStats.activeFlocks !== this.lastFlockCountAttr) {
+            this.lastFlockCountAttr = flockStats.activeFlocks;
+            this.container.dataset.flockCount = String(flockStats.activeFlocks);
+          }
+          if (flockStats.activeBirds !== this.lastFlockBirdsAttr) {
+            this.lastFlockBirdsAttr = flockStats.activeBirds;
+            this.container.dataset.flockBirds = String(flockStats.activeBirds);
+          }
+        }
+        this.peopleSystem.update(this.elapsed, dt, this.playerX, this.playerZ);
+
+        // Live 3D Navigation Guide
+        if (this.navTarget) {
+          const navState = computeNavigationState(
+            this.playerX,
+            this.playerZ,
+            this.playerHeading,
+            this.navTarget
+          );
+          if (navState.arrived) {
+            const arrivedName = this.navTarget.label;
+            this.navTarget = null;
+            this.navigationGuide.update(this.playerX, this.playerY, this.playerZ, null, this.elapsed);
+            this.audio.playStationChime();
+            this.showNotice(`Arrived at ${arrivedName}!`);
+          } else {
+            this.navigationGuide.update(
+              this.playerX,
+              this.playerY,
+              this.playerZ,
+              this.navTarget,
+              this.elapsed
+            );
+          }
+        } else {
+          this.navigationGuide.update(this.playerX, this.playerY, this.playerZ, null, this.elapsed);
+        }
+
+        this.midnightPortal.update(this.timeHours, this.elapsed);
+
+        // Zone-based distance culling & distant update skipping for far biomes & offshore islands
+        const isHighAltitude =
+          this.heroState.isFlying ||
+          this.activeVehicle === 'airliner' ||
+          this.activeVehicle === 'sky_explorer';
+        const distToAvs = Math.hypot(
+          this.playerX - AVS_SNOW_HOUSE_CENTER.x,
+          this.playerZ - AVS_SNOW_HOUSE_CENTER.z
+        );
+        this.avsSnowHouse.group.visible = isHighAltitude || distToAvs < 185;
+        this.frozenKingdom.surfaceGroup.visible = isHighAltitude || distToAvs < 210;
+        if (distToAvs < 165 || this.elapsed < 0.25) {
+          this.avsSnowHouse.update(worldGlow);
+        }
+        if (distToAvs < 200 || this.elapsed < 0.25) {
+          this.frozenKingdom.update(this.elapsed, worldGlow, false);
+        }
+
+        const distToAirport = Math.hypot(
+          this.playerX - AIRPORT_CENTER.x,
+          this.playerZ - AIRPORT_CENTER.z
+        );
+        const distToHeroStatues = Math.hypot(this.playerX - 277, this.playerZ - -279);
+        const distToCentralMetro = Math.hypot(this.playerX - 16, this.playerZ - 22.8);
+        this.airportMetroWorld.surfaceGroup.visible =
+          isHighAltitude ||
+          distToAirport < 230 ||
+          distToHeroStatues < 230 ||
+          distToCentralMetro < 150 ||
+          this.elapsed < 0.25;
+
+        const distToExhibition = Math.hypot(
+          this.playerX - EXHIBITION_ISLAND_CENTER.x,
+          this.playerZ - EXHIBITION_ISLAND_CENTER.z
+        );
+        this.exhibitionComplexWorld.group.visible = isHighAltitude || distToExhibition < 215;
+        if (distToExhibition < 185 || this.elapsed < 0.25) {
+          this.exhibitionComplexWorld.update(
+            this.elapsed,
+            worldGlow,
+            this.playerX,
+            this.playerZ
+          );
+        }
+
+        const distToDesert = Math.hypot(
+          this.playerX - DESERT_BIOME_CENTER.x,
+          this.playerZ - DESERT_BIOME_CENTER.z
+        );
+        this.desertOasisWorld.group.visible = isHighAltitude || distToDesert < 225;
+        if (distToDesert < 195 || this.elapsed < 0.25) {
+          this.desertOasisWorld.update(
+            this.elapsed,
+            dt,
+            worldGlow,
+            this.playerX,
+            this.playerZ
+          );
+        }
+
+        // Animate Dreamline Vehicle Spawning Garage beacon & screen pulse
+        this.vehicleGarageWorld.update(this.elapsed);
+
+        // Step Offshore Enormous Jurassic Park · SSJ Dinosaur Island (18 dinosaurs + 21 wildlife + swinging gate)
+        const distToDino = Math.hypot(
+          this.playerX - DINOSAUR_ISLAND_CENTER.x,
+          this.playerZ - DINOSAUR_ISLAND_CENTER.z
+        );
+        const onDinoIslandNow = isOnDinosaurIsland(this.playerX, this.playerZ);
+        const safariActive = this.activeVehicle === 'safari_car';
+        const safariNearPlayer =
+          Math.hypot(
+            this.playerX - this.dinosaurIslandState.safariCar.x,
+            this.playerZ - this.dinosaurIslandState.safariCar.z
+          ) < 95;
+        this.dinosaurIslandWorld.group.visible =
+          onDinoIslandNow || safariActive || safariNearPlayer || isHighAltitude || distToDino < 540;
+        if (onDinoIslandNow || safariActive || safariNearPlayer || distToDino < 520 || this.elapsed < 0.25) {
+          if (this.mode !== 'paused') {
+            const dinoStep = stepDinosaurIslandState(
+              this.dinosaurIslandState,
+              this.playerX,
+              this.playerZ,
+              onDinoIslandNow,
+              dt,
+              this.timeHours
+            );
+            this.dinosaurIslandState = dinoStep.state;
+            if (dinoStep.events.dinoRoared) {
+              this.audio.playDinoRoar();
+            }
+            if (dinoStep.events.trianglePlaceDiscovered) {
+              const p = dinoStep.events.trianglePlaceDiscovered;
+              this.showNotice(
+                `Triangle Track ${p.order}/6 · ${p.name} — ${p.subtitle}`
+              );
+            }
+            const sancRef = this.getDinoSanctuaryRefPos();
+            this.dinoSanctuaryState = stepDinoSanctuaryState(
+              this.dinoSanctuaryState,
+              dt,
+              this.elapsed,
+              sancRef.x,
+              sancRef.z,
+              onDinoIslandNow
+            );
+            if (this.dinoSanctuaryState.wave.waveJustTriggered && onDinoIslandNow) {
+              if (this.dinoSanctuaryState.lastMessage) {
+                this.showNotice(this.dinoSanctuaryState.lastMessage);
+              }
+            }
+          }
+          this.dinosaurIslandWorld.update(
+            this.dinosaurIslandState,
+            this.elapsed,
+            dt,
+            worldGlow,
+            this.dinoSanctuaryState
+          );
+        }
       }
 
     } else if (this.homeVaultState.inVault) {
@@ -9743,6 +11677,39 @@ export class DreamlineEngine {
       );
     }
 
+    if (this.activeVehicle !== 'aetheria_v01') {
+      stepAetheriaV01(
+        this.aetheriaV01State,
+        {
+          forward: 0,
+          turn: 0,
+          ascend: false,
+          descend: false,
+          boost: false,
+          brake: true,
+        },
+        dt,
+        false,
+        false,
+        UNDERGROUND_ROAD_FLOOR_Y
+      );
+    }
+    const showAetheriaNow =
+      !this.inUndergroundCave &&
+      !this.inUndergroundMetro &&
+      (this.inUndergroundRoad
+        ? this.activeVehicle === 'aetheria_v01'
+        : Boolean(this.aetheriaV01State.inVault) === this.homeVaultState.inVault);
+    this.aetheriaV01World.group.visible = showAetheriaNow;
+    if (showAetheriaNow) {
+      this.aetheriaV01World.sync(
+        this.aetheriaV01State,
+        this.elapsed,
+        dt,
+        this.activeVehicle === 'aetheria_v01'
+      );
+    }
+
     // Update Underground Metro Station, Simultaneous Surface-to-Tunnel Subway, Airport, Airliner & Parachute
     if (!this.inUndergroundCave && !this.homeVaultState.inVault) {
       this.airportMetroWorld.update(
@@ -9757,6 +11724,9 @@ export class DreamlineEngine {
         this.playerZ,
         this.playerHeading
       );
+      if (this.inUndergroundRoad) {
+        this.airportMetroWorld.airlinerGroup.visible = this.activeVehicle === 'airliner';
+      }
     }
 
     // Update Kadalkarai Submarine Service, Ocean Superhero Suits Building, Snowman Island & Rescue Jet Ski
@@ -10049,7 +12019,8 @@ export class DreamlineEngine {
       this.activeVehicle === 'jetski_sport' ||
       this.activeVehicle === 'jetski_perf' ||
       this.activeVehicle === 'dirt_bike_49cc' ||
-      this.activeVehicle === 'hover_glider'
+      this.activeVehicle === 'hover_glider' ||
+      this.activeVehicle === 'aetheria_v01'
     ) {
       this.playerRig.setPose({
         x: this.playerX,
@@ -10085,6 +12056,22 @@ export class DreamlineEngine {
         !this.isSwimming &&
         !this.jumpState.isAirborne;
       const renderY = this.activeVehicle === 'none' ? this.smoothVisualY : this.playerY;
+      const onBicycleNow =
+        !this.icelandState.isGiant &&
+        !this.isSwimming &&
+        !this.isSitting &&
+        this.transportMode === 'bicycle' &&
+        this.activeVehicle === 'none';
+      const bicycleWheelieHeld =
+        onBicycleNow &&
+        this.mode === 'playing' &&
+        (this.bicycleManualWheelie || this.keysHeld.has('KeyQ') || this.keysHeld.has('KeyF'));
+      if (bicycleWheelieHeld) {
+        const targetBikeWheelie = 0.64 + Math.sin(this.elapsed * 5.0) * 0.032;
+        this.bicycleWheelieAngle += (targetBikeWheelie - this.bicycleWheelieAngle) * Math.min(1, dt * 6.5);
+      } else {
+        this.bicycleWheelieAngle = Math.max(0, this.bicycleWheelieAngle - 3.2 * dt);
+      }
       const { footstepTriggered, skatePushTriggered } = this.playerRig.setPose({
         x: this.playerX,
         y: renderY,
@@ -10102,6 +12089,7 @@ export class DreamlineEngine {
         visible: !hasActiveHero,
         lanternStrength: palette.lanternStrength,
         holdingLantern: holdingLanternOnFoot,
+        wheelieAngle: this.bicycleWheelieAngle,
         elapsed: this.elapsed,
         dt,
       });
@@ -10314,6 +12302,12 @@ export class DreamlineEngine {
 
     // 8. Camera Choreography
     this.updateCamera(dt);
+    if (this.inUndergroundRoad) {
+      this.camera.position.y = Math.min(
+        UNDERGROUND_ROAD_CEILING_Y - 0.72,
+        Math.max(UNDERGROUND_ROAD_FLOOR_Y + 0.85, this.camera.position.y)
+      );
+    }
   }
 
   private updateCamera(dt: number, snap = false): void {
@@ -10332,10 +12326,17 @@ export class DreamlineEngine {
       }
     }
 
-    // Gentle auto-align behind moving hero/player when not manually dragging screen
+    // Consume buffered HTML5 Pointer Lock mouse look deltas once per frame
+    const minPitch = this.isLookToFlyActive() ? -0.78 : -0.18;
+    if (this.pointerLocked) {
+      const sens = 0.0038 * this.settings.mouseSensitivity * this.settings.cameraSensitivity;
+      flushPointerLockDelta(this.pointerLockBuffer, this.smoothCam, sens, minPitch, 1.05);
+    }
+
+    // Gentle auto-align behind moving hero/player when not manually dragging screen or mouse-locked
     const onFootOrHero = this.mode === 'playing' && this.activeVehicle === 'none' && !this.skyTaxi.playerOnboard;
     const autoFollowYaw =
-      onFootOrHero && this.lastMoveSpeed > 1.8 && !this.isSitting
+      !this.pointerLocked && onFootOrHero && this.lastMoveSpeed > 1.8 && !this.isSitting
         ? this.playerHeading + Math.PI
         : null;
     const autoFollowStrength = this.heroState.isFlying || this.heroState.isWebSwinging ? 0.65 : 0.28;
@@ -10346,7 +12347,7 @@ export class DreamlineEngine {
         isDragging: this.isDragging,
         autoFollowYaw,
         autoFollowStrength,
-        minPitch: this.isLookToFlyActive() ? -0.78 : -0.18,
+        minPitch,
         maxPitch: 1.05,
       });
     }
@@ -10679,7 +12680,8 @@ export class DreamlineEngine {
         targetFov = 48;
       } else {
         // Default smooth Rear Chase Camera (with skyward/earthward Look-to-Fly pitch tracking for flying craft!)
-        if (!this.isDragging) {
+        // When PC Pointer Lock mouse-look is active or user recently orbited manually, let the mouse freely steer the camera angle!
+        if (!this.isDragging && this.smoothCam.manualOrbitCooldown <= 0.05) {
           const desiredYaw = vehH + Math.PI;
           if (snap) {
             this.camYaw = desiredYaw;
@@ -10692,6 +12694,12 @@ export class DreamlineEngine {
             while (diff < -Math.PI) diff += Math.PI * 2;
             this.camYaw += diff * (1 - Math.exp(-4.2 * dt));
           }
+        } else if (snap) {
+          const desiredYaw = vehH + Math.PI;
+          this.camYaw = desiredYaw;
+          this.smoothCam.yaw = desiredYaw;
+          this.smoothCam.targetYaw = desiredYaw;
+          this.lastCamYawSynced = desiredYaw;
         }
         const isFlyingExp = this.activeVehicle === 'hover_glider' || this.activeVehicle === 'vtol_aircraft';
         const chaseDist =
@@ -10736,15 +12744,17 @@ export class DreamlineEngine {
             : 0.7;
         const camX = vehX + Math.sin(this.camYaw) * Math.cos(isFlyingExp ? this.camPitch * 0.65 : 0) * chaseDist;
         const camZ = vehZ + Math.cos(this.camYaw) * Math.cos(isFlyingExp ? this.camPitch * 0.65 : 0) * chaseDist;
-        const camGroundFloor = this.homeVaultState.inVault
-          ? vaultFloorYAt(camX, camZ) + 0.85
-          : Math.max(WATER_LEVEL + 0.75, walkableHeightAt(camX, camZ) + 0.75);
+        const camGroundFloor = this.inUndergroundRoad
+          ? UNDERGROUND_ROAD_FLOOR_Y + 0.85
+          : this.homeVaultState.inVault
+            ? vaultFloorYAt(camX, camZ) + 0.85
+            : Math.max(WATER_LEVEL + 0.75, walkableHeightAt(camX, camZ) + 0.75);
         const pitchVerticalOffset = isFlyingExp
           ? Math.sin(this.camPitch) * chaseDist * 0.78
           : Math.sin(this.camPitch) * 1.4;
         const rawChaseY = isFlyingExp
           ? Math.max(camGroundFloor, vehY + chaseH + pitchVerticalOffset)
-          : this.homeVaultState.inVault
+          : this.inUndergroundRoad || this.homeVaultState.inVault
           ? Math.max(vehY + 0.95, vehY + chaseH + pitchVerticalOffset)
           : Math.max(WATER_LEVEL + 0.85, vehY + chaseH + pitchVerticalOffset);
         const vaultMaxCamY =
@@ -10752,13 +12762,22 @@ export class DreamlineEngine {
         const pitchLookShift = isFlyingExp ? -Math.sin(this.camPitch - 0.16) * 2.2 : 0;
         _camTargetPos.set(
           camX,
-          this.homeVaultState.inVault ? Math.min(vaultMaxCamY, rawChaseY) : rawChaseY,
+          this.inUndergroundRoad
+            ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.85, rawChaseY)
+            : this.homeVaultState.inVault
+              ? Math.min(vaultMaxCamY, rawChaseY)
+              : rawChaseY,
           camZ
         );
         _camTargetLook.set(vehX + sinH * lookAhead, vehY + lookY + pitchLookShift, vehZ + cosH * lookAhead);
       }
 
-      if (this.homeVaultState.inVault) {
+      if (this.inUndergroundRoad) {
+        _camTargetPos.y = Math.max(
+          UNDERGROUND_ROAD_FLOOR_Y + 0.85,
+          Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.85, _camTargetPos.y)
+        );
+      } else if (this.homeVaultState.inVault) {
         const vaultCeilCap =
           vehY > VAULT_FLOOR_Y + 0.8 ? vehY + 3.4 : VAULT_CEILING_Y - 1.0;
         _camTargetPos.y = Math.min(vaultCeilCap, _camTargetPos.y);
@@ -10804,8 +12823,11 @@ export class DreamlineEngine {
         const dist = 14.5;
         const sampleGrade = sampleRailway(this.trainState.t).gradeType;
         const rawY = Math.max(_extAnchor.y + 0.6, _extAnchor.y + Math.sin(this.camPitch) * dist + 2.4);
-        const clampedTrainCamY =
-          sampleGrade === 'subway_tunnel' ? Math.min(_extAnchor.y + 3.2, rawY) : rawY;
+        const clampedTrainCamY = this.inUndergroundRoad
+          ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 1.2, rawY)
+          : sampleGrade === 'subway_tunnel'
+            ? Math.min(_extAnchor.y + 3.2, rawY)
+            : rawY;
         _camTargetPos.set(
           _extAnchor.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
           clampedTrainCamY,
@@ -10924,6 +12946,59 @@ export class DreamlineEngine {
           b.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
           b.inVault ? Math.min(VAULT_CEILING_Y - 1.0, desiredCamY) : desiredCamY,
           b.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
+        );
+        this.camera.position.lerp(_camTargetPos, damp);
+        _camCurrentLook.lerp(_camTargetLook, damp);
+        this.camera.lookAt(_camCurrentLook);
+      }
+      return;
+    }
+
+    if (this.activeVehicle === 'aetheria_v01') {
+      const s = this.aetheriaV01State;
+      const isCockpit =
+        this.cameraPerspective === 'cockpit' || this.cameraPerspective === 'first_person';
+      const targetFov = isCockpit
+        ? 62
+        : 52 + s.flightMorph * 8 + (this.aetheriaBoostActive ? 6 : 0);
+      this.smoothCameraFov += (targetFov - this.smoothCameraFov) * Math.min(1, dt * 4.5);
+      if (Math.abs(this.camera.fov - this.smoothCameraFov) > 0.08) {
+        this.camera.fov = this.smoothCameraFov;
+        this.camera.updateProjectionMatrix();
+      }
+      if (isCockpit) {
+        const view = this.aetheriaV01World.getCockpitViewTransform();
+        this.camera.position.lerp(view.position, 1 - Math.exp(-16 * dt));
+        _camCurrentLook.lerp(view.lookAt, 1 - Math.exp(-14 * dt));
+        this.camera.lookAt(_camCurrentLook);
+      } else {
+        if (!this.isDragging && (Math.abs(s.speed) > 0.8 || s.flightMorph > 0.15)) {
+          const desiredYaw = s.heading + Math.PI;
+          let diff = desiredYaw - this.camYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.camYaw += diff * (1 - Math.exp(-3.6 * dt));
+        }
+        const dist = 8.4 + s.flightMorph * 3.4 + (this.aetheriaBoostActive ? 1.4 : 0);
+        const lift = 1.65 + s.flightMorph * 1.1;
+        const ay = s.y + 1.15;
+        _camTargetLook.set(
+          s.x + Math.sin(s.heading) * (3.0 + s.flightMorph * 2.5),
+          ay + 0.15 - s.pitch * 3.0,
+          s.z + Math.cos(s.heading) * (3.0 + s.flightMorph * 2.5)
+        );
+        const desiredCamY = Math.max(
+          s.y + 0.9,
+          ay + Math.sin(this.camPitch) * dist + lift
+        );
+        _camTargetPos.set(
+          s.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * dist,
+          s.inVault
+            ? Math.min(VAULT_CEILING_Y - 1.0, desiredCamY)
+            : this.inUndergroundRoad
+              ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.8, desiredCamY)
+              : desiredCamY,
+          s.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * dist
         );
         this.camera.position.lerp(_camTargetPos, damp);
         _camCurrentLook.lerp(_camTargetLook, damp);
@@ -11062,7 +13137,7 @@ export class DreamlineEngine {
 
     if (this.activeVehicle === 'airliner') {
       const a = this.airlinerState;
-      const airDist = 26.5 + (a.afterburner ? 3.5 : 0);
+      const airDist = this.inUndergroundRoad ? 21.0 : 26.5 + (a.afterburner ? 3.5 : 0);
       const desiredYaw = a.heading + Math.PI;
       if (!this.isDragging) {
         let diff = desiredYaw - this.camYaw;
@@ -11072,15 +13147,18 @@ export class DreamlineEngine {
       }
       const airCamX = a.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * airDist;
       const airCamZ = a.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * airDist;
-      const airFloor = Math.max(WATER_LEVEL + 1.8, walkableHeightAt(airCamX, airCamZ) + 1.8);
+      const airFloor = this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y + 1.4
+        : Math.max(WATER_LEVEL + 1.8, walkableHeightAt(airCamX, airCamZ) + 1.8);
       _camTargetLook.set(
         a.x + Math.sin(a.heading) * 6.0,
         a.y + 3.2 - Math.sin(this.camPitch - 0.2) * 3.5,
         a.z + Math.cos(a.heading) * 6.0
       );
+      const rawAirY = Math.max(airFloor, a.y + Math.sin(this.camPitch) * airDist + 4.8);
       _camTargetPos.set(
         airCamX,
-        Math.max(airFloor, a.y + Math.sin(this.camPitch) * airDist + 4.8),
+        this.inUndergroundRoad ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 1.1, rawAirY) : rawAirY,
         airCamZ
       );
       this.camera.position.lerp(_camTargetPos, damp);
@@ -11101,9 +13179,11 @@ export class DreamlineEngine {
       }
       const skyCamX = anchor.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * skyDist;
       const skyCamZ = anchor.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * skyDist;
-      const skyFloor = this.homeVaultState.inVault
-        ? vaultFloorYAt(skyCamX, skyCamZ) + 0.9
-        : Math.max(WATER_LEVEL + 1.0, walkableHeightAt(skyCamX, skyCamZ) + 1.0);
+      const skyFloor = this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y + 0.9
+        : this.homeVaultState.inVault
+          ? vaultFloorYAt(skyCamX, skyCamZ) + 0.9
+          : Math.max(WATER_LEVEL + 1.0, walkableHeightAt(skyCamX, skyCamZ) + 1.0);
       _camTargetLook.set(
         anchor.x + Math.sin(this.skyExplorerState.heading) * 3.0,
         anchor.y + 0.4 - Math.sin(this.camPitch - 0.22) * 2.6,
@@ -11113,7 +13193,11 @@ export class DreamlineEngine {
       const skyMaxY = anchor.y > VAULT_FLOOR_Y + 2.0 ? anchor.y + 3.2 : VAULT_CEILING_Y - 1.0;
       _camTargetPos.set(
         skyCamX,
-        this.homeVaultState.inVault ? Math.min(skyMaxY, rawSkyY) : rawSkyY,
+        this.inUndergroundRoad
+          ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.9, rawSkyY)
+          : this.homeVaultState.inVault
+            ? Math.min(skyMaxY, rawSkyY)
+            : rawSkyY,
         skyCamZ
       );
       this.camera.position.lerp(_camTargetPos, damp);
@@ -11134,9 +13218,11 @@ export class DreamlineEngine {
       }
       const heliCamX = anchor.x + Math.sin(this.camYaw) * Math.cos(this.camPitch) * heliDist;
       const heliCamZ = anchor.z + Math.cos(this.camYaw) * Math.cos(this.camPitch) * heliDist;
-      const heliFloor = this.homeVaultState.inVault
-        ? vaultFloorYAt(heliCamX, heliCamZ) + 1.0
-        : Math.max(WATER_LEVEL + 1.2, walkableHeightAt(heliCamX, heliCamZ) + 1.2);
+      const heliFloor = this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y + 1.0
+        : this.homeVaultState.inVault
+          ? vaultFloorYAt(heliCamX, heliCamZ) + 1.0
+          : Math.max(WATER_LEVEL + 1.2, walkableHeightAt(heliCamX, heliCamZ) + 1.2);
       _camTargetLook.set(
         anchor.x + Math.sin(this.orangeHeliState.heading) * 3.0,
         anchor.y + 0.6 - Math.sin(this.camPitch - 0.22) * 2.8,
@@ -11146,7 +13232,11 @@ export class DreamlineEngine {
       const heliMaxY = anchor.y > VAULT_FLOOR_Y + 2.0 ? anchor.y + 3.2 : VAULT_CEILING_Y - 1.0;
       _camTargetPos.set(
         heliCamX,
-        this.homeVaultState.inVault ? Math.min(heliMaxY, rawHeliY) : rawHeliY,
+        this.inUndergroundRoad
+          ? Math.min(UNDERGROUND_ROAD_CEILING_Y - 0.9, rawHeliY)
+          : this.homeVaultState.inVault
+            ? Math.min(heliMaxY, rawHeliY)
+            : rawHeliY,
         heliCamZ
       );
       this.camera.position.lerp(_camTargetPos, damp);
@@ -11259,25 +13349,31 @@ export class DreamlineEngine {
     const probeZ = this.playerZ + rawDirZ * Math.min(desiredBoomScale, this.smoothCam.boomScale);
     const groundAtCam = this.homeVaultState.inVault
       ? VAULT_FLOOR_Y
-      : this.inUndergroundMetro
-        ? getUndergroundMetroFloorY(probeX, probeZ)
-        : this.inUndergroundCave
-          ? getCaveFloorHeightAt(probeX, probeZ)
-          : walkableHeightWithFloor(probeX, probeZ, this.playerY);
+      : this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y
+        : this.inUndergroundMetro
+          ? getUndergroundMetroFloorY(probeX, probeZ)
+          : this.inUndergroundCave
+            ? getCaveFloorHeightAt(probeX, probeZ)
+            : walkableHeightWithFloor(probeX, probeZ, this.playerY);
     const minCamY = this.homeVaultState.inVault
       ? VAULT_FLOOR_Y + 0.9
-      : this.inUndergroundMetro
-        ? groundAtCam + 0.85
-        : this.inUndergroundCave
-          ? groundAtCam + 0.9
-          : groundAtCam + metrics.cameraGroundClearance;
+      : this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_FLOOR_Y + 0.9
+        : this.inUndergroundMetro
+          ? groundAtCam + 0.85
+          : this.inUndergroundCave
+            ? groundAtCam + 0.9
+            : groundAtCam + metrics.cameraGroundClearance;
     const maxCamY = this.homeVaultState.inVault
       ? VAULT_CEILING_Y - 1.0
-      : this.inUndergroundMetro
-        ? METRO_FLOOR_Y + 9.2
-        : this.inUndergroundCave
-          ? CAVE_FLOOR_Y + 9.2
-          : undefined;
+      : this.inUndergroundRoad
+        ? UNDERGROUND_ROAD_CEILING_Y - 0.85
+        : this.inUndergroundMetro
+          ? METRO_FLOOR_Y + 9.2
+          : this.inUndergroundCave
+            ? CAVE_FLOOR_Y + 9.2
+            : undefined;
 
     const rigOut = stepSmoothCameraRig(this.smoothCam, {
       dt,
@@ -11308,12 +13404,12 @@ export class DreamlineEngine {
     this.camera.position.set(rigOut.posX, rigOut.posY, rigOut.posZ);
     _camCurrentLook.set(rigOut.lookX, rigOut.lookY, rigOut.lookZ);
     this.camera.lookAt(_camCurrentLook);
-    this.container.dataset.smoothMotion = 'active';
-    this.container.dataset.camYaw = this.camYaw.toFixed(3);
-    this.container.dataset.camFov = this.camera.fov.toFixed(1);
   }
 
   private emitHudSnapshot(): void {
+    this.container.dataset.camYaw = this.camYaw.toFixed(3);
+    this.container.dataset.camFov = this.camera.fov.toFixed(1);
+    this.container.dataset.oceanSwimSeconds = this.snowmanRescueState.oceanSwimSeconds.toFixed(1);
     const baseLoc = getLocationAt(this.playerX, this.playerZ);
     const midnightOpen = isMidnightFrontierOpen(this.timeHours);
     const inMidnightValley =
@@ -11444,6 +13540,15 @@ export class DreamlineEngine {
         (this.busState.phase === 'stopped' || (this.busDriverMode && this.busState.speedKmh < 3)),
       canTransferToIceland,
       dinosaurIsland: extractDinosaurIslandHud(this.dinosaurIslandState),
+      dinoSanctuary: extractDinoSanctuaryHud(
+        this.dinoSanctuaryState,
+        this.activeVehicle === 'safari_car'
+          ? this.dinosaurIslandState.safariCar.x
+          : this.playerX,
+        this.activeVehicle === 'safari_car'
+          ? this.dinosaurIslandState.safariCar.z
+          : this.playerZ
+      ),
       safariCarSpeedKmh: this.dinosaurIslandState.safariCar.speedKmh,
       trainDriverMode: this.trainDriverMode,
       busDriverMode: this.busDriverMode,
@@ -11548,6 +13653,7 @@ export class DreamlineEngine {
       },
       snowmanRescue: {
         phase: this.snowmanRescueState.phase,
+        enabled: this.snowmanRescueState.enabled,
         oceanSwimSeconds: this.snowmanRescueState.oceanSwimSeconds,
         thresholdSeconds: this.snowmanRescueState.thresholdSeconds,
         inOceanWater:
@@ -11585,11 +13691,46 @@ export class DreamlineEngine {
               (z) =>
                 Math.hypot(this.camera.position.x - z.x, this.camera.position.z - z.z) <=
                 z.radius * 1.45
-            )?.name ?? 'Kadalkarai Deep Ocean')
+            )?.name ?? this.underwaterAtmo.biomeName)
           : null,
+        oceanBiomeId: this.underwaterAtmo.biomeId,
+        oceanBiomeName:
+          this.underwaterAtmo.submerged || isOceanAt(this.playerX, this.playerZ)
+            ? this.underwaterAtmo.biomeName
+            : null,
+        vignetteTintRgb: this.underwaterAtmo.vignetteTintRgb,
       },
+      autoRainClimate: this.dynamicClimateState.enabled,
       trainDriverNotch: this.trainDriverNotch,
       trainGradeType: sampleRailway(this.trainState.t).gradeType,
+      trainCallStatus: this.trainState.callTarget
+        ? this.trainState.callTarget.arrived
+          ? `Arrived at ${this.trainState.callTarget.label} · Press E to Board`
+          : `Coming to ${this.trainState.callTarget.label} (${Math.max(1, Math.round(this.trainState.etaSeconds))}s)`
+        : null,
+      inUndergroundRoad: this.inUndergroundRoad,
+      undergroundRoadHubName: this.inUndergroundRoad
+        ? getNearestUndergroundPortal(this.playerX, this.playerZ).regionLabel
+        : null,
+      undergroundRoadMode: this.inUndergroundRoad
+        ? (() => {
+            const d = getUndergroundVehicleDomain(this.activeVehicle);
+            return d === 'blocked' ? 'land' : d;
+          })()
+        : null,
+      aetheriaV01: {
+        mode: this.aetheriaV01State.mode,
+        flightMorph: this.aetheriaV01State.flightMorph,
+        doorsOpen: this.aetheriaV01State.doorsOpen,
+        finish: this.aetheriaV01State.finish,
+        colorCycleActive: this.aetheriaV01State.colorCycleActive,
+        liveSwatchHex: sampleAetheriaDynamicPaint(this.aetheriaV01State).swatchHex,
+        nextColorShiftSec: getAetheriaNextColorShiftSec(this.aetheriaV01State),
+        speedKmh: this.aetheriaV01State.speedKmh,
+        altitudeM: this.aetheriaV01State.altitudeM,
+        propulsionPower: this.aetheriaV01State.propulsionPower,
+        boostActive: this.aetheriaBoostActive,
+      },
     };
     this.callbacks.onHudUpdate(snapshot);
   }
@@ -11635,25 +13776,6 @@ export class DreamlineEngine {
     this.filteredDt = dt;
     this.elapsed += dt;
 
-    // Adaptive resolution guard on hardware WebGL keeps framerate smooth on slower GPUs/phones
-    if (!this.isSoftwareGl && rawMs < 250) {
-      this.avgFrameMs = this.avgFrameMs * 0.92 + rawMs * 0.08;
-      this.dprAdjustTimer += dt;
-      if (this.dprAdjustTimer >= 1.1) {
-        this.dprAdjustTimer = 0;
-        let nextScale = this.dynamicDprScale;
-        if (this.avgFrameMs > 28 && this.dynamicDprScale > 0.68) {
-          nextScale = Math.max(0.68, this.dynamicDprScale - 0.12);
-        } else if (this.avgFrameMs < 15.5 && this.dynamicDprScale < 1.0) {
-          nextScale = Math.min(1.0, this.dynamicDprScale + 0.08);
-        }
-        if (Math.abs(nextScale - this.dynamicDprScale) > 0.01) {
-          this.dynamicDprScale = nextScale;
-          this.applyQualitySettings();
-        }
-      }
-    }
-
     this.updateSimulation(dt);
 
     // Refresh directional shadow map based on quality profile (every frame on Ultra/High, every 2nd on Medium)
@@ -11685,9 +13807,13 @@ export class DreamlineEngine {
     window.clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
 
+    this.exitPointerLock();
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onWindowBlur);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    }
     const dom = this.renderer.domElement;
     dom.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
@@ -11702,6 +13828,8 @@ export class DreamlineEngine {
     this.companionRig.dispose();
     this.personalHome.dispose();
     this.regionsWorld.dispose();
+    this.adventureSkyBridgeWorld.dispose();
+    this.undergroundRoadWorld.dispose();
     this.vehiclesWorld.dispose();
     this.enchantedForest.dispose();
     this.firefliesWorld.dispose();
@@ -11709,6 +13837,7 @@ export class DreamlineEngine {
     this.birdFlockingWorld.dispose();
     this.heroRig.dispose();
     this.batmobileWorld.dispose();
+    this.aetheriaV01World.dispose();
     this.heroVfxWorld.dispose();
     this.homeVaultWorld.dispose();
     this.airportMetroWorld.dispose();

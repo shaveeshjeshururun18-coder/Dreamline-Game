@@ -3,8 +3,69 @@ import { getWeatherProfile } from './extremeWeather';
 
 export type OceanThemeId = 'bengal' | 'atlantic' | 'pacific';
 
+export type OceanBiomeId = 'coral_reef' | 'deep_trench' | 'arctic_ice_sea';
+
+export interface OceanBiomeSpec {
+  id: OceanBiomeId;
+  themeId: OceanThemeId;
+  name: string;
+  tamilName: string;
+  shortLabel: string;
+  subtitle: string;
+  accentHex: string;
+  exploreX: number;
+  exploreZ: number;
+  diveDepthM: number;
+}
+
+export const OCEAN_BIOMES: Record<OceanBiomeId, OceanBiomeSpec> = {
+  coral_reef: {
+    id: 'coral_reef',
+    themeId: 'bengal',
+    name: 'Coral Reef Sea',
+    tamilName: 'பவளப் பாறை கடல்',
+    shortLabel: 'Coral Reef',
+    subtitle: 'Sunlit turquoise reef gardens, kelp cathedral, sunken galleon, sea turtles & manta rays',
+    accentHex: '#2dd4bf',
+    exploreX: 150,
+    exploreZ: 102,
+    diveDepthM: 5.5,
+  },
+  deep_trench: {
+    id: 'deep_trench',
+    themeId: 'pacific',
+    name: 'Deep Abyssal Trench',
+    tamilName: 'ஆழ்கடல் அகழி',
+    shortLabel: 'Deep Trench',
+    subtitle: 'Midnight -24m abyssal chasm with hydrothermal vents, sunken bathysphere, anglerfish & giant squid',
+    accentHex: '#818cf8',
+    exploreX: 294,
+    exploreZ: 232,
+    diveDepthM: 14.5,
+  },
+  arctic_ice_sea: {
+    id: 'arctic_ice_sea',
+    themeId: 'atlantic',
+    name: 'Arctic Ice Sea',
+    tamilName: 'ஆர்க்டிக் பனிக்கடல்',
+    shortLabel: 'Arctic Ice Sea',
+    subtitle: 'Glacial floating icebergs, swim-through underwater ice arch, sunken polar wreck, orcas, narwhals & belugas',
+    accentHex: '#7dd3fc',
+    exploreX: 235,
+    exploreZ: 34,
+    diveDepthM: 7.5,
+  },
+};
+
+export const OCEAN_THEME_TO_BIOME: Record<OceanThemeId, OceanBiomeId> = {
+  bengal: 'coral_reef',
+  atlantic: 'arctic_ice_sea',
+  pacific: 'deep_trench',
+};
+
 export interface OceanThemeSpec {
   id: OceanThemeId;
+  biomeId: OceanBiomeId;
   name: string;
   shortLabel: string;
   abyssalColor: readonly [number, number, number];
@@ -21,59 +82,178 @@ export interface OceanThemeSpec {
 }
 
 /**
- * Exact OceanLab 3D Optical Ocean Basin Themes (Bay of Bengal, North Atlantic, Pacific Reef).
- * Colors are in linear optical space matching the OceanLab 3D PBR + Beer-Lambert + ACES shader.
+ * Three Distinct Ocean Basin Themes mapped 1-to-1 to DREAMLINE's 3 Ocean Environments:
+ *   - bengal   -> Coral Reef Sea (luminous turquoise-emerald sunlit reef shallows)
+ *   - atlantic -> Arctic Ice Sea (frigid glacial-sapphire polar swells & crisp ice foam)
+ *   - pacific  -> Deep Abyssal Trench (midnight ink-indigo trench waters with deep cyan scatter)
  */
 export const OCEAN_THEMES: Record<OceanThemeId, OceanThemeSpec> = {
   bengal: {
     id: 'bengal',
-    name: 'Bay of Bengal Coast',
-    shortLabel: 'Bay of Bengal',
-    abyssalColor: [0.008, 0.052, 0.068],
-    shallowColor: [0.035, 0.320, 0.265],
-    sssTint: [0.060, 0.820, 0.620],
-    sandColor: [0.830, 0.710, 0.520],
-    baseAmplitude: 0.56,
-    baseSteepness: 0.80,
-    baseWavelength: 54.0,
+    biomeId: 'coral_reef',
+    name: 'Coral Reef Sea',
+    shortLabel: 'Coral Reef',
+    abyssalColor: [0.008, 0.095, 0.115],
+    shallowColor: [0.028, 0.445, 0.385],
+    sssTint: [0.055, 0.940, 0.740],
+    sandColor: [0.915, 0.815, 0.615],
+    baseAmplitude: 0.64,
+    baseSteepness: 0.92,
+    baseWavelength: 50.0,
     baseSpread: 0.62,
-    baseChop: 1.05,
-    baseSSSIntensity: 1.25,
-    baseFoamIntensity: 1.15,
+    baseChop: 1.02,
+    baseSSSIntensity: 1.42,
+    baseFoamIntensity: 1.12,
   },
   atlantic: {
     id: 'atlantic',
-    name: 'North Atlantic Swell',
-    shortLabel: 'Atlantic',
-    abyssalColor: [0.005, 0.028, 0.052],
-    shallowColor: [0.020, 0.195, 0.215],
-    sssTint: [0.040, 0.640, 0.580],
-    sandColor: [0.720, 0.690, 0.630],
-    baseAmplitude: 0.66,
-    baseSteepness: 0.88,
+    biomeId: 'arctic_ice_sea',
+    name: 'Arctic Ice Sea',
+    shortLabel: 'Arctic Ice Sea',
+    abyssalColor: [0.008, 0.032, 0.088],
+    shallowColor: [0.045, 0.215, 0.365],
+    sssTint: [0.220, 0.780, 0.980],
+    sandColor: [0.760, 0.820, 0.880],
+    baseAmplitude: 0.72,
+    baseSteepness: 0.90,
     baseWavelength: 60.0,
-    baseSpread: 0.82,
-    baseChop: 1.25,
-    baseSSSIntensity: 1.05,
-    baseFoamIntensity: 1.35,
+    baseSpread: 0.84,
+    baseChop: 1.32,
+    baseSSSIntensity: 1.18,
+    baseFoamIntensity: 1.56,
   },
   pacific: {
     id: 'pacific',
-    name: 'Pacific Reef & Shore',
-    shortLabel: 'Pacific',
-    abyssalColor: [0.004, 0.038, 0.115],
-    shallowColor: [0.015, 0.360, 0.440],
-    sssTint: [0.030, 0.880, 0.860],
-    sandColor: [0.910, 0.860, 0.760],
+    biomeId: 'deep_trench',
+    name: 'Deep Abyssal Trench',
+    shortLabel: 'Deep Trench',
+    abyssalColor: [0.002, 0.010, 0.052],
+    shallowColor: [0.010, 0.072, 0.215],
+    sssTint: [0.065, 0.380, 0.880],
+    sandColor: [0.220, 0.240, 0.320],
     baseAmplitude: 0.52,
     baseSteepness: 0.75,
     baseWavelength: 68.0,
     baseSpread: 0.48,
     baseChop: 0.88,
-    baseSSSIntensity: 1.45,
-    baseFoamIntensity: 1.00,
+    baseSSSIntensity: 1.25,
+    baseFoamIntensity: 0.96,
   },
 };
+
+export interface OceanBasinWeights {
+  bengal: number;
+  atlantic: number;
+  pacific: number;
+}
+
+/**
+ * Spatial 3-Ocean Convergence Weights (exact formula mirrored in GPU GLSL ocean shaders!).
+ * Divides the vast ocean expanse smoothly across 3 distinct ocean environments:
+ *   1. Coral Reef Sea (`bengal` — sunlit emerald-turquoise coral shelf along Kadalkarai Coast)
+ *   2. Arctic Ice Sea (`atlantic` — frigid glacial-blue northern sea with floating icebergs & ice arches)
+ *   3. Deep Abyssal Trench (`pacific` — midnight indigo-violet eastern & southern abyssal chasm)
+ * Organic current meanders create natural sea-boundary convergence lines instead of straight borders.
+ */
+export function sampleOceanBasinWeights(x: number, z: number): OceanBasinWeights {
+  const meanderX = Math.sin(z * 0.0085) * 32.0 + Math.cos(z * 0.019) * 14.0;
+  const meanderZ = Math.cos(x * 0.0075) * 28.0 + Math.sin(x * 0.017) * 12.0;
+
+  // Arctic Ice Sea dominates the northern polar sea (z < ~92m with meandering current front)
+  const wAtlantic = smoothstep(138.0, 42.0, z + meanderZ);
+
+  // Across the central & southern sea, Coral Reef Sea dominates near Kadalkarai Coast (x < ~235m)
+  // while the Deep Abyssal Trench expands across the eastern & southern deep waters (x > ~235m)
+  const nonAtlantic = 1.0 - wAtlantic;
+  const eastPacific = smoothstep(182.0, 298.0, x + meanderX);
+  const wPacific = nonAtlantic * eastPacific;
+  const wBengal = nonAtlantic * (1.0 - eastPacific);
+
+  const sum = wBengal + wAtlantic + wPacific;
+  if (sum <= 1e-6) {
+    return { bengal: 1, atlantic: 0, pacific: 0 };
+  }
+  return {
+    bengal: wBengal / sum,
+    atlantic: wAtlantic / sum,
+    pacific: wPacific / sum,
+  };
+}
+
+/**
+ * Returns the dominant ocean basin theme key at world coordinates (x, z).
+ */
+export function getDominantOceanThemeAt(x: number, z: number): OceanThemeId {
+  const w = sampleOceanBasinWeights(x, z);
+  if (w.atlantic >= w.bengal && w.atlantic >= w.pacific) return 'atlantic';
+  if (w.pacific >= w.bengal && w.pacific >= w.atlantic) return 'pacific';
+  return 'bengal';
+}
+
+/**
+ * Returns the dominant Ocean Environment Biome ('coral_reef' | 'deep_trench' | 'arctic_ice_sea') at (x, z).
+ */
+export function getOceanBiomeAt(x: number, z: number): OceanBiomeSpec {
+  const themeId = getDominantOceanThemeAt(x, z);
+  return OCEAN_BIOMES[OCEAN_THEME_TO_BIOME[themeId]];
+}
+
+/**
+ * Computes smoothly blended Gerstner wave & optical parameters across all 3 oceans
+ * at world coordinate (x, z) for synchronized CPU buoyancy (boats, Jet Skis) and HUD display.
+ */
+export function computeBlendedOceanParamsAt(
+  x: number,
+  z: number,
+  weather: WeatherType
+): OceanDynamicParams {
+  const w = sampleOceanBasinWeights(x, z);
+  const b = computeOceanWeatherParams(weather, 'bengal');
+  const a = computeOceanWeatherParams(weather, 'atlantic');
+  const p = computeOceanWeatherParams(weather, 'pacific');
+  const dominant = getDominantOceanThemeAt(x, z);
+  const domSpec = OCEAN_THEMES[dominant];
+
+  const mix3 = (vb: number, va: number, vp: number): number =>
+    vb * w.bengal + va * w.atlantic + vp * w.pacific;
+
+  const mixRgb = (
+    cb: readonly [number, number, number],
+    ca: readonly [number, number, number],
+    cp: readonly [number, number, number]
+  ): readonly [number, number, number] => [
+    mix3(cb[0], ca[0], cp[0]),
+    mix3(cb[1], ca[1], cp[1]),
+    mix3(cb[2], ca[2], cp[2]),
+  ];
+
+  const blendedTheme: OceanThemeSpec = {
+    ...domSpec,
+    abyssalColor: mixRgb(b.theme.abyssalColor, a.theme.abyssalColor, p.theme.abyssalColor),
+    shallowColor: mixRgb(b.theme.shallowColor, a.theme.shallowColor, p.theme.shallowColor),
+    sssTint: mixRgb(b.theme.sssTint, a.theme.sssTint, p.theme.sssTint),
+    sandColor: mixRgb(b.theme.sandColor, a.theme.sandColor, p.theme.sandColor),
+    baseAmplitude: mix3(b.theme.baseAmplitude, a.theme.baseAmplitude, p.theme.baseAmplitude),
+    baseSteepness: mix3(b.theme.baseSteepness, a.theme.baseSteepness, p.theme.baseSteepness),
+    baseWavelength: mix3(b.theme.baseWavelength, a.theme.baseWavelength, p.theme.baseWavelength),
+    baseSpread: mix3(b.theme.baseSpread, a.theme.baseSpread, p.theme.baseSpread),
+    baseChop: mix3(b.theme.baseChop, a.theme.baseChop, p.theme.baseChop),
+    baseSSSIntensity: mix3(b.theme.baseSSSIntensity, a.theme.baseSSSIntensity, p.theme.baseSSSIntensity),
+    baseFoamIntensity: mix3(b.theme.baseFoamIntensity, a.theme.baseFoamIntensity, p.theme.baseFoamIntensity),
+  };
+
+  return {
+    theme: blendedTheme,
+    amplitude: mix3(b.amplitude, a.amplitude, p.amplitude),
+    steepness: mix3(b.steepness, a.steepness, p.steepness),
+    wavelength: mix3(b.wavelength, a.wavelength, p.wavelength),
+    spread: mix3(b.spread, a.spread, p.spread),
+    chop: mix3(b.chop, a.chop, p.chop),
+    sssIntensity: mix3(b.sssIntensity, a.sssIntensity, p.sssIntensity),
+    foamIntensity: mix3(b.foamIntensity, a.foamIntensity, p.foamIntensity),
+  };
+}
+
 
 export interface GerstnerWaveComponent {
   readonly dir: readonly [number, number];

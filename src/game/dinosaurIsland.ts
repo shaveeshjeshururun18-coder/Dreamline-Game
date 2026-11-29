@@ -46,6 +46,26 @@ export const DINOSAUR_MARINA_BOAT_BERTH = {
   exitZ: 439.0,
 } as const;
 
+// Grand Backside Ocean Water Bridge extending North straight out from the North Grand Gate (x = 560, z = -17)
+// Wide 18m drivable & walkable bridge deck + 32m × 20m Northern Ocean Arrival Plaza at the outer end!
+export const DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS = {
+  minX: 551.0,
+  maxX: 569.0,
+  minZ: -144.0,
+  maxZ: -16.0,
+  deckY: 2.05,
+  plazaMinX: 544.0,
+  plazaMaxX: 576.0,
+  plazaMinZ: -144.0,
+  plazaMaxZ: -124.0,
+} as const;
+
+export const DINOSAUR_NORTH_ARRIVAL_SPAWN = {
+  x: 560.0,
+  z: -62.0,
+  heading: 0,
+} as const;
+
 // Island Rescue Helipad tucked into a lush south clearing just inside the South Grand Gate
 export const DINOSAUR_ISLAND_HELIPAD_POS = {
   x: 526.0,
@@ -77,7 +97,7 @@ export const SSJ_ISLAND_LANDMARKS = {
   crystalLake: { lx: 34, lz: -20 }, // Gleaming 76m × 56m Jurassic Crystal Lake
   helipad: { lx: -34, lz: 182 },
   wildlifeValley: { lx: -96, lz: -14 }, // Living 21-species Wildlife Sanctuary valley inside the island!
-  trexValley: { lx: 96, lz: 64 },
+  trexValley: { lx: 18, lz: 158 }, // Colossal T-Rex Canyon & Grand Entrance Meadow right inside the South Grand Gate!
 } as const;
 
 // =========================================================================
@@ -106,7 +126,7 @@ export const DINOSAUR_PERIMETER_GATES: readonly DinosaurPerimeterGateSpec[] = [
     angle: Math.PI * 0.5,
     lx: 0,
     lz: DINOSAUR_PERIMETER_WALL_RADIUS,
-    autoOpenRadius: 48.0,
+    autoOpenRadius: 56.0,
   },
   {
     id: 'west_gate',
@@ -119,12 +139,12 @@ export const DINOSAUR_PERIMETER_GATES: readonly DinosaurPerimeterGateSpec[] = [
   },
   {
     id: 'north_gate',
-    name: 'North Volcanic Falls Gate',
-    signTitle: 'JURASSIC PARK · NORTH GATE',
+    name: 'North Grand Water Gate',
+    signTitle: 'JURASSIC PARK · NORTH WATER GATE',
     angle: -Math.PI * 0.5,
     lx: 0,
     lz: -DINOSAUR_PERIMETER_WALL_RADIUS,
-    autoOpenRadius: 48.0,
+    autoOpenRadius: 56.0,
   },
   {
     id: 'east_gate',
@@ -486,13 +506,12 @@ export function isInDinosaurFlowingRiver(x: number, z: number, pad = 0): boolean
 }
 
 /**
- * Pure automated schedule for the Gigantic Horizontal Upper Roof Doors covering Dinosaur Island:
- * - NIGHT / DUSK (18:30 – 05:30): target = 1.0 (CLOSED — horizontal sky doors seal shut over the entire island top!)
- * - MORNING / DAY (05:30 – 18:30): target = 0.0 (WIDE OPEN — horizontal sky doors retract completely open to the sky!)
+ * Horizontal Upper Roof Door schedule for Dinosaur Island:
+ * - Never closes automatically at night (stays wide open 0.0 day and night by default).
+ * - Only closes (1.0) when explicitly closed by the user from the Mobile Phone remote option.
  */
-export function computeJurassicRoofDoorTarget(timeHours: number): number {
-  const h = ((timeHours % 24) + 24) % 24;
-  return h >= 18.5 || h < 5.5 ? 1 : 0;
+export function computeJurassicRoofDoorTarget(_timeHours: number, manualClosed = false): number {
+  return manualClosed ? 1 : 0;
 }
 
 export function isOnDinosaurMarinaPier(x: number, z: number): boolean {
@@ -502,6 +521,30 @@ export function isOnDinosaurMarinaPier(x: number, z: number): boolean {
     z >= DINOSAUR_MARINA_PIER_BOUNDS.minZ &&
     z <= DINOSAUR_MARINA_PIER_BOUNDS.maxZ
   );
+}
+
+export function isOnDinosaurNorthWaterBridge(x: number, z: number): boolean {
+  const onSpan =
+    x >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.minX &&
+    x <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.maxX &&
+    z >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.minZ &&
+    z <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.maxZ;
+  const onPlaza =
+    x >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinX &&
+    x <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMaxX &&
+    z >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinZ &&
+    z <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMaxZ;
+  return onSpan || onPlaza;
+}
+
+export function dinosaurNorthWaterBridgeHeightAt(x: number, z: number): number | null {
+  if (!isOnDinosaurNorthWaterBridge(x, z)) return null;
+  // Smooth gentle grade meeting the flattened North Grand Gate Plaza (y = 1.92) at z = -16
+  if (z > -24.0) {
+    const t = Math.max(0, Math.min(1, (-16.0 - z) / 8.0));
+    return 1.92 + t * (DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.deckY - 1.92);
+  }
+  return DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.deckY;
 }
 
 export function isInsideDinosaurIslandLand(x: number, z: number, pad = 0): boolean {
@@ -563,6 +606,8 @@ export type SsjDinosaurSpec = SsjDinosaurSpeciesSpec;
 
 /**
  * All 18 iconic dinosaur species roaming across Grand Jurassic Park Island (~470m diameter).
+ * Positioned so colossal dinosaurs greet the player immediately upon entering the South Grand Gate (lz ~ 150..210),
+ * West Railway Gate, Grand Avenue, Crystal Lake, and the 4 multi-layered rainforest/savanna sceneries!
  */
 export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
   {
@@ -573,11 +618,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x3f2e21,
     accentColor: 0x24170f,
     eyeColor: 0xf59e0b,
-    scale: 2.05,
-    localX: 96,
-    localZ: 64,
-    orbitRadius: 24,
-    speed: 0.65,
+    scale: 3.35,
+    localX: 16,
+    localZ: 158,
+    orbitRadius: 28,
+    speed: 1.45,
   },
   {
     id: 'brachiosaurus',
@@ -587,11 +632,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x5c7c48,
     accentColor: 0x3b532c,
     eyeColor: 0xfef08a,
-    scale: 2.35,
-    localX: -66,
-    localZ: 44,
+    scale: 4.15,
+    localX: -22,
+    localZ: 174,
     orbitRadius: 24,
-    speed: 0.35,
+    speed: 0.95,
   },
   {
     id: 'triceratops',
@@ -601,11 +646,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x7a5233,
     accentColor: 0xd6c7a9,
     eyeColor: 0xfde047,
-    scale: 1.6,
-    localX: -58,
-    localZ: 138,
-    orbitRadius: 20,
-    speed: 0.45,
+    scale: 2.65,
+    localX: -28,
+    localZ: 146,
+    orbitRadius: 22,
+    speed: 1.25,
   },
   {
     id: 'stegosaurus',
@@ -615,11 +660,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x4d7346,
     accentColor: 0xc26d27,
     eyeColor: 0xfef08a,
-    scale: 1.55,
-    localX: -76,
-    localZ: -102,
-    orbitRadius: 20,
-    speed: 0.42,
+    scale: 2.55,
+    localX: 30,
+    localZ: 142,
+    orbitRadius: 22,
+    speed: 1.18,
   },
   {
     id: 'spinosaurus',
@@ -629,11 +674,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x2d4c54,
     accentColor: 0xc94a38,
     eyeColor: 0xf97316,
-    scale: 2.0,
-    localX: 112,
-    localZ: -54,
-    orbitRadius: 22,
-    speed: 0.55,
+    scale: 3.45,
+    localX: 38,
+    localZ: 88,
+    orbitRadius: 26,
+    speed: 1.38,
   },
   {
     id: 'velociraptor',
@@ -643,11 +688,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x3b4d5e,
     accentColor: 0x38bdf8,
     eyeColor: 0xfacc15,
-    scale: 0.95,
-    localX: 54,
-    localZ: 122,
-    orbitRadius: 18,
-    speed: 0.95,
+    scale: 1.75,
+    localX: -14,
+    localZ: 184,
+    orbitRadius: 20,
+    speed: 2.15,
   },
   {
     id: 'ankylosaurus',
@@ -657,11 +702,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x6b5c43,
     accentColor: 0xd9a05b,
     eyeColor: 0xfde68a,
-    scale: 1.45,
-    localX: -134,
-    localZ: 54,
-    orbitRadius: 18,
-    speed: 0.38,
+    scale: 2.45,
+    localX: -48,
+    localZ: 118,
+    orbitRadius: 20,
+    speed: 1.12,
   },
   {
     id: 'parasaurolophus',
@@ -671,11 +716,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x4b8068,
     accentColor: 0xeab308,
     eyeColor: 0xfef08a,
-    scale: 1.5,
-    localX: -28,
-    localZ: 34,
-    orbitRadius: 22,
-    speed: 0.58,
+    scale: 2.55,
+    localX: 22,
+    localZ: 172,
+    orbitRadius: 24,
+    speed: 1.55,
   },
   {
     id: 'pteranodon',
@@ -685,12 +730,12 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x6e473b,
     accentColor: 0xea580c,
     eyeColor: 0xfacc15,
-    scale: 1.85,
-    localX: 14,
-    localZ: 18,
-    orbitRadius: 112,
-    speed: 0.42,
-    altitude: 25,
+    scale: 2.75,
+    localX: 0,
+    localZ: 145,
+    orbitRadius: 72,
+    speed: 1.25,
+    altitude: 21,
   },
   {
     id: 'mosasaurus',
@@ -700,11 +745,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x1e3a5f,
     accentColor: 0x38bdf8,
     eyeColor: 0x7dd3fc,
-    scale: 2.55,
+    scale: 3.45,
     localX: 235,
     localZ: 190,
     orbitRadius: 34,
-    speed: 0.48,
+    speed: 1.15,
   },
   {
     id: 'diplodocus',
@@ -714,11 +759,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x5c6f52,
     accentColor: 0x8ea378,
     eyeColor: 0xfef08a,
-    scale: 2.15,
-    localX: -124,
-    localZ: -92,
-    orbitRadius: 20,
-    speed: 0.36,
+    scale: 3.85,
+    localX: -118,
+    localZ: -28,
+    orbitRadius: 26,
+    speed: 0.92,
   },
   {
     id: 'carnotaurus',
@@ -728,11 +773,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x7c2d12,
     accentColor: 0x1c1917,
     eyeColor: 0xf97316,
-    scale: 1.55,
-    localX: 138,
-    localZ: -8,
-    orbitRadius: 20,
-    speed: 0.72,
+    scale: 2.65,
+    localX: 64,
+    localZ: 44,
+    orbitRadius: 24,
+    speed: 1.65,
   },
   {
     id: 'allosaurus',
@@ -742,11 +787,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x3f4f5c,
     accentColor: 0xd97706,
     eyeColor: 0xfacc15,
-    scale: 1.62,
-    localX: 122,
-    localZ: 98,
-    orbitRadius: 22,
-    speed: 0.66,
+    scale: 2.75,
+    localX: -54,
+    localZ: 56,
+    orbitRadius: 26,
+    speed: 1.52,
   },
   {
     id: 'dilophosaurus',
@@ -756,11 +801,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x36694a,
     accentColor: 0xfacc15,
     eyeColor: 0xfde047,
-    scale: 1.05,
-    localX: 20,
-    localZ: 146,
-    orbitRadius: 16,
-    speed: 0.78,
+    scale: 1.95,
+    localX: 12,
+    localZ: 190,
+    orbitRadius: 18,
+    speed: 1.85,
   },
   {
     id: 'pachycephalosaurus',
@@ -770,11 +815,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x78553a,
     accentColor: 0xfde68a,
     eyeColor: 0xfef08a,
-    scale: 1.15,
-    localX: -148,
-    localZ: -20,
-    orbitRadius: 18,
-    speed: 0.6,
+    scale: 2.15,
+    localX: -138,
+    localZ: -18,
+    orbitRadius: 22,
+    speed: 1.48,
   },
   {
     id: 'therizinosaurus',
@@ -784,11 +829,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x4c4452,
     accentColor: 0xf59e0b,
     eyeColor: 0xfbbf24,
-    scale: 1.68,
-    localX: -18,
-    localZ: -148,
-    orbitRadius: 18,
-    speed: 0.48,
+    scale: 2.85,
+    localX: -24,
+    localZ: -64,
+    orbitRadius: 22,
+    speed: 1.25,
   },
   {
     id: 'baryonyx',
@@ -798,11 +843,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x335c5c,
     accentColor: 0x0d9488,
     eyeColor: 0x5eead4,
-    scale: 1.48,
-    localX: 84,
+    scale: 2.6,
+    localX: 44,
     localZ: 128,
-    orbitRadius: 18,
-    speed: 0.58,
+    orbitRadius: 22,
+    speed: 1.42,
   },
   {
     id: 'quetzalcoatlus',
@@ -812,12 +857,12 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     bodyColor: 0x475569,
     accentColor: 0xf59e0b,
     eyeColor: 0xfde047,
-    scale: 2.15,
-    localX: -20,
-    localZ: -26,
-    orbitRadius: 132,
-    speed: 0.36,
-    altitude: 29,
+    scale: 3.15,
+    localX: -12,
+    localZ: 60,
+    orbitRadius: 96,
+    speed: 1.15,
+    altitude: 25,
   },
 ] as const;
 
@@ -880,12 +925,12 @@ export function isOnDinosaurIsland(x: number, z: number): boolean {
     Math.hypot(x - DINOSAUR_ISLAND_CENTER.x, z - DINOSAUR_ISLAND_CENTER.z) <=
       DINOSAUR_ISLAND_RADIUS ||
     Math.hypot(x - DINOSAUR_HEADLAND_CENTER.x, z - DINOSAUR_HEADLAND_CENTER.z) <= 26.0 ||
-    isOnDinosaurMarinaPier(x, z)
+    isOnDinosaurMarinaPier(x, z) ||
+    isOnDinosaurNorthWaterBridge(x, z)
   );
 }
 
-export function createInitialDinosaurIslandState(initialTimeHours = 12.0): DinosaurIslandState {
-  const initialRoofClosed = computeJurassicRoofDoorTarget(initialTimeHours) > 0.5;
+export function createInitialDinosaurIslandState(_initialTimeHours = 12.0): DinosaurIslandState {
   const initialTriangle = evaluateDinosaurTriangleTrack(
     DINOSAUR_EXPLORER_SPAWN.x,
     DINOSAUR_EXPLORER_SPAWN.z,
@@ -916,8 +961,8 @@ export function createInitialDinosaurIslandState(initialTimeHours = 12.0): Dinos
     gateOpenProgress: 0,
     gateTargetOpen: false,
     gateManualLock: false,
-    roofDoorCloseProgress: initialRoofClosed ? 1 : 0,
-    roofDoorTargetClosed: initialRoofClosed,
+    roofDoorCloseProgress: 0,
+    roofDoorTargetClosed: false,
     triangleTrackVisitedIds: [],
     triangleTrackHud: initialTriangle.hud,
     fireCooldown: 0,
@@ -945,17 +990,35 @@ export function createInitialDinosaurIslandState(initialTimeHours = 12.0): Dinos
 }
 
 /**
- * Snaps the automated horizontal upper roof doors to match an instantaneous time-of-day jump.
+ * Preserves manual roof door state across time-of-day changes (never auto-closes at night).
  */
 export function snapJurassicRoofDoorsForTime(
   state: DinosaurIslandState,
-  timeHours: number
+  _timeHours: number
 ): DinosaurIslandState {
-  const closed = computeJurassicRoofDoorTarget(timeHours) > 0.5;
+  const closed = state.roofDoorTargetClosed;
   return {
     ...state,
     roofDoorCloseProgress: closed ? 1 : 0,
     roofDoorTargetClosed: closed,
+  };
+}
+
+/**
+ * Toggles the Gigantic Horizontal Upper Roof Doors from the Mobile Phone remote option.
+ * Only closes when explicitly requested by the user!
+ */
+export function toggleJurassicRoofDoor(
+  state: DinosaurIslandState,
+  forceClosed?: boolean
+): DinosaurIslandState {
+  const nextClosed = forceClosed !== undefined ? forceClosed : !state.roofDoorTargetClosed;
+  return {
+    ...state,
+    roofDoorTargetClosed: nextClosed,
+    statusLine: nextClosed
+      ? 'Jurassic Island Horizontal Sky Door closing via Mobile Remote...'
+      : 'Jurassic Island Horizontal Sky Door opening wide to the sky!',
   };
 }
 
@@ -1110,10 +1173,11 @@ export function stepDinosaurIslandState(
   const gateTargetOpen = nextGateTargets[nearestGateIndex];
   const gateManualLock = nextGateLocks[nearestGateIndex];
 
-  // Automated Gigantic Horizontal Upper Roof Doors (CLOSE at night 18:30-05:30, OPEN at morning/day 05:30-18:30!)
-  const roofTarget = computeJurassicRoofDoorTarget(timeHours);
-  const roofDoorTargetClosed = roofTarget > 0.5;
-  const roofRate = 0.34;
+  // Gigantic Horizontal Upper Roof Doors: stay wide open by default day & night;
+  // only close when manually toggled closed via the Mobile Phone remote!
+  const roofTarget = computeJurassicRoofDoorTarget(timeHours, state.roofDoorTargetClosed);
+  const roofDoorTargetClosed = state.roofDoorTargetClosed;
+  const roofRate = 0.45;
   const roofDelta = roofTarget - state.roofDoorCloseProgress;
   const roofDoorCloseProgress =
     Math.abs(roofDelta) <= roofRate * cdt
@@ -1138,11 +1202,11 @@ export function stepDinosaurIslandState(
   const dinoCollapse =
     state.dinoCollapse + (collapseTarget - state.dinoCollapse) * Math.min(1, cdt * 3.5);
 
-  if (state.dinoAlive && onIslandNow) {
+  if (state.dinoAlive) {
     const valleyX = DINOSAUR_ISLAND_CENTER.x + SSJ_ISLAND_LANDMARKS.trexValley.lx;
     const valleyZ = DINOSAUR_ISLAND_CENTER.z + SSJ_ISLAND_LANDMARKS.trexValley.lz;
-    const orbitAng = Math.atan2(dinoZ - valleyZ, dinoX - valleyX) + cdt * 0.14;
-    const orbitR = 24.0;
+    const orbitAng = Math.atan2(dinoZ - valleyZ, dinoX - valleyX) + cdt * 0.24;
+    const orbitR = 26.0;
     const targetX = valleyX + Math.cos(orbitAng) * orbitR;
     const targetZ = valleyZ + Math.sin(orbitAng) * orbitR;
     const dx = targetX - dinoX;
@@ -1150,10 +1214,10 @@ export function stepDinosaurIslandState(
     const dist = Math.hypot(dx, dz);
     if (dist > 0.1) {
       dinoHeading = Math.atan2(dx, dz);
-      const step = Math.min(dist, 3.0 * cdt);
+      const step = Math.min(dist, 5.8 * cdt);
       dinoX += (dx / dist) * step;
       dinoZ += (dz / dist) * step;
-      dinoRunPhase += cdt * 4.8;
+      dinoRunPhase += cdt * 7.2;
     }
   }
 
@@ -1235,18 +1299,37 @@ export function stepSafariCarState(
   if (!car.inVault) {
     const startedOnDino =
       Math.hypot(car.x - DINOSAUR_ISLAND_CENTER.x, car.z - DINOSAUR_ISLAND_CENTER.z) <=
-      DINOSAUR_ISLAND_LAND_RADIUS + 4;
+        DINOSAUR_ISLAND_LAND_RADIUS + 4 ||
+      isOnDinosaurNorthWaterBridge(car.x, car.z);
 
     if (startedOnDino) {
-      const dxCenter = nextX - DINOSAUR_ISLAND_CENTER.x;
-      const dzCenter = nextZ - DINOSAUR_ISLAND_CENTER.z;
-      const distCenter = Math.hypot(dxCenter, dzCenter);
-      const maxLandR = DINOSAUR_ISLAND_LAND_RADIUS - 4.0;
-      if (distCenter > maxLandR) {
-        const scale = maxLandR / distCenter;
-        nextX = DINOSAUR_ISLAND_CENTER.x + dxCenter * scale;
-        nextZ = DINOSAUR_ISLAND_CENTER.z + dzCenter * scale;
-        speed *= 0.45;
+      if (!isOnDinosaurNorthWaterBridge(nextX, nextZ)) {
+        const dxCenter = nextX - DINOSAUR_ISLAND_CENTER.x;
+        const dzCenter = nextZ - DINOSAUR_ISLAND_CENTER.z;
+        const distCenter = Math.hypot(dxCenter, dzCenter);
+        const maxLandR = DINOSAUR_ISLAND_LAND_RADIUS - 4.0;
+        if (distCenter > maxLandR) {
+          if (isOnDinosaurNorthWaterBridge(car.x, car.z)) {
+            // Keep safely inside the North Water Bridge roadway deck rails
+            const onPlazaZ =
+              nextZ >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinZ &&
+              nextZ <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMaxZ;
+            const minX = onPlazaZ
+              ? DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinX + 1.5
+              : DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.minX + 1.5;
+            const maxX = onPlazaZ
+              ? DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMaxX - 1.5
+              : DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.maxX - 1.5;
+            nextX = Math.max(minX, Math.min(maxX, nextX));
+            nextZ = Math.max(DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.minZ + 1.5, nextZ);
+            speed *= 0.45;
+          } else {
+            const scale = maxLandR / distCenter;
+            nextX = DINOSAUR_ISLAND_CENTER.x + dxCenter * scale;
+            nextZ = DINOSAUR_ISLAND_CENTER.z + dzCenter * scale;
+            speed *= 0.45;
+          }
+        }
       }
     } else if (isBlockedWater && isBlockedWater(nextX, nextZ)) {
       nextX = car.x;
@@ -1282,7 +1365,7 @@ export function extractDinosaurIslandHud(state: DinosaurIslandState): DinosaurIs
     statusLine: state.statusLine,
     bannerText: 'JURASSIC PARK · DINOSAUR & WILDLIFE SANCTUARY',
     roofDoorCloseProgress: state.roofDoorCloseProgress,
-    roofDoorClosed: state.roofDoorCloseProgress > 0.5,
+    roofDoorClosed: state.roofDoorTargetClosed,
     nearestGateName: nearestGate.name,
     nearestGateOpenProgress: state.perimeterGateProgress[state.nearestGateIndex],
     triangleTrack: state.triangleTrackHud,

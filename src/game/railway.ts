@@ -9,10 +9,16 @@ import { normalizeHours } from './timeWeather';
 import { DINOSAUR_STATION_APPROX } from './dinosaurIsland';
 import { EXHIBITION_STATION_POS } from './exhibitionComplex';
 import { DESERT_TRAIN_STATION_APPROX } from './desertOasis';
+import {
+  ADVENTURE_BRIDGE_END_X,
+  ADVENTURE_BRIDGE_START_X,
+  ADVENTURE_BRIDGE_TRAIN_LANE_Z,
+  sampleAdventureBridgeDeckY,
+} from './adventureSkyBridge';
 
 export const SNOW_SUMMIT_RAIL_STATION_APPROX = { x: -100.0, z: -128.0 } as const;
 
-export type RailwayGradeType = 'surface' | 'elevated' | 'subway_tunnel';
+export type RailwayGradeType = 'surface' | 'elevated' | 'sky_bridge' | 'subway_tunnel';
 
 export interface SplinePoint {
   x: number;
@@ -56,12 +62,23 @@ const CONTROL_POINTS: Array<{ x: number; z: number }> = [
   { x: 294, z: 188.0 },
   { x: 326, z: 158.0 },
   { x: 344, z: 128.0 }, // Jurassic Park · SSJ Dinosaur Island Station (NW Headland)!
-  { x: 348, z: 92.0 },
-  { x: 304, z: 62.0 },
-  { x: 236, z: 40.0 },
-  { x: 162, z: 22.0 },
-  { x: 104, z: 8.5 },
-  { x: 64, z: 3.5 },
+  { x: 356, z: 98.0 },
+  { x: 354, z: 72.0 },
+  // Grand Sky Adventure Bridge Crossing (East Ocean Sky-Atoll -> 36.5m Sky Peak -> West Entry Arch!)
+  { x: 336, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: 280, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: 220, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: 130, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: 40, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: -4, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: -42, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  { x: -76, z: ADVENTURE_BRIDGE_TRAIN_LANE_Z },
+  // Clear South Meadow return corridor (passes beneath +7.4m Skyway) -> Neelam Lakeside
+  { x: -72, z: 48.0 },
+  { x: -18, z: 48.0 },
+  { x: 44, z: 42.0 },
+  { x: 72, z: 22.0 },
+  { x: 66, z: 4.0 },
   { x: 56.5, z: -5.5 },
   { x: 52, z: -26.0 },
   { x: 40, z: -48.0 },
@@ -162,11 +179,33 @@ function smooth01(x: number): number {
   return c * c * (3 - 2 * c);
 }
 
-// Continuous real-life combined Surface + Elevated Sky Viaduct + Underground Metro Subway Tunnel ranges (computed after STATIONS)
+// Continuous real-life combined Surface + Elevated Sky Viaduct + Grand Sky Adventure Bridge (36.5m!) + Underground Metro Subway Tunnel ranges (computed after STATIONS)
 let ELEVATED_START_T = 0.048;
 let ELEVATED_END_T = 0.118;
+let SKY_BRIDGE_START_T = 0.30;
+let SKY_BRIDGE_END_T = 0.48;
 let SUBWAY_START_T = 0.825;
 let SUBWAY_END_T = 0.935;
+
+function sampleRawXZ(tNormalized: number): { x: number; z: number } {
+  const t = wrapT(tNormalized);
+  const targetLen = t * totalLength;
+  let lo = 0;
+  let hi = TABLE_SIZE;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (rawSamples[mid].arcLen <= targetLen) lo = mid;
+    else hi = mid;
+  }
+  const a = rawSamples[lo];
+  const b = rawSamples[hi];
+  const span = Math.max(1e-6, b.arcLen - a.arcLen);
+  const f = (targetLen - a.arcLen) / span;
+  return {
+    x: a.x + (b.x - a.x) * f,
+    z: a.z + (b.z - a.z) * f,
+  };
+}
 
 export function getRailwayGradeProfile(tNormalized: number): {
   y: number;
@@ -184,7 +223,18 @@ export function getRailwayGradeProfile(tNormalized: number): {
     return { y, gradeType: y > 0.65 ? 'elevated' : 'surface' };
   }
 
-  // 2. Real-Life Underground Metro Subway Tunnel (-7.2m beneath western corridor between Thar Desert & Iceland Halt)
+  // 2. Grand Sky Adventure Suspension Bridge Crossing (climbs smoothly up to 36.5m Peak over 3 Oceans!)
+  if (t >= SKY_BRIDGE_START_T && t <= SKY_BRIDGE_END_T) {
+    const pos = sampleRawXZ(t);
+    const deckY = sampleAdventureBridgeDeckY(pos.x);
+    const span = Math.max(1e-5, SKY_BRIDGE_END_T - SKY_BRIDGE_START_T);
+    const u = (t - SKY_BRIDGE_START_T) / span;
+    const edgeBlend = Math.min(smooth01(u / 0.045), smooth01((1 - u) / 0.045));
+    const y = 0.14 + (deckY - 0.14 + 0.08) * edgeBlend;
+    return { y, gradeType: y > 0.85 ? 'sky_bridge' : 'surface' };
+  }
+
+  // 3. Real-Life Underground Metro Subway Tunnel (-7.2m beneath western corridor between Thar Desert & Iceland Halt)
   if (t >= SUBWAY_START_T && t <= SUBWAY_END_T) {
     const span = SUBWAY_END_T - SUBWAY_START_T;
     const u = (t - SUBWAY_START_T) / span;
@@ -198,9 +248,14 @@ export function getRailwayGradeProfile(tNormalized: number): {
   return { y: 0.14, gradeType: 'surface' };
 }
 
-export function getCombinedRailSectionT(section: 'surface' | 'elevated' | 'subway'): number {
+export function getCombinedRailSectionT(
+  section: 'surface' | 'elevated' | 'sky_bridge' | 'subway'
+): number {
   if (section === 'elevated') {
     return wrapT(ELEVATED_START_T + (ELEVATED_END_T - ELEVATED_START_T) * 0.14);
+  }
+  if (section === 'sky_bridge') {
+    return wrapT(SKY_BRIDGE_START_T + (SKY_BRIDGE_END_T - SKY_BRIDGE_START_T) * 0.38);
   }
   if (section === 'subway') {
     return wrapT(SUBWAY_START_T + (SUBWAY_END_T - SUBWAY_START_T) * 0.14);
@@ -210,6 +265,10 @@ export function getCombinedRailSectionT(section: 'surface' | 'elevated' | 'subwa
 
 export function getSubwayTunnelPlatformT(): number {
   return wrapT((SUBWAY_START_T + SUBWAY_END_T) * 0.5);
+}
+
+export function getSkyBridgeRailRange(): { startT: number; endT: number } {
+  return { startT: SKY_BRIDGE_START_T, endT: SKY_BRIDGE_END_T };
 }
 
 export function sampleRailway(tNormalized: number): SplinePoint {
@@ -410,6 +469,31 @@ export const STATIONS: StationStop[] = [
     SUBWAY_START_T = thar.splineT + span * 0.18;
     SUBWAY_END_T = thar.splineT + span * 0.84;
   }
+
+  // Dynamically anchor Grand Sky Adventure Bridge span (East Entry 336 -> West Entry -76 at z = 62.35)
+  const dino = STATIONS.find((s) => s.id === 'dinosaur_island_station');
+  const lakeside = STATIONS.find((s) => s.id === 'aomizu_lakeside');
+  if (dino && lakeside && lakeside.splineT > dino.splineT) {
+    let firstT = -1;
+    let lastT = -1;
+    for (let i = 0; i <= TABLE_SIZE; i++) {
+      const tt = rawSamples[i].arcLen / totalLength;
+      if (tt <= dino.splineT || tt >= lakeside.splineT) continue;
+      const p = rawSamples[i];
+      if (
+        p.x >= ADVENTURE_BRIDGE_START_X - 1.5 &&
+        p.x <= ADVENTURE_BRIDGE_END_X + 1.5 &&
+        Math.abs(p.z - ADVENTURE_BRIDGE_TRAIN_LANE_Z) < 3.6
+      ) {
+        if (firstT < 0) firstT = tt;
+        lastT = tt;
+      }
+    }
+    if (firstT > 0 && lastT > firstT) {
+      SKY_BRIDGE_START_T = firstT;
+      SKY_BRIDGE_END_T = lastT;
+    }
+  }
 })();
 
 export const CROSSING_POINT = sampleRailway(findClosestSplineT(-25, 9.4));
@@ -541,6 +625,58 @@ export function createInitialTrainState(): TrainState {
     routePlan: null,
     lastPassedStationIndex: null,
     journeyProgress: 0,
+    callTarget: null,
+  };
+}
+
+/**
+ * Dispatches the Dreamline Scenic Express directly to ANY point along the railway track
+ * nearest to (playerX, playerZ)! If the train is far around the loop (> 150m away),
+ * smartly brings it onto the approach (~92m behind) so the player watches it round the curve
+ * and pull up smoothly within ~5 seconds anywhere on the track!
+ */
+export function callTrainToTrackPosition(
+  state: TrainState,
+  playerX: number,
+  playerZ: number,
+  label = 'Trackside Pickup'
+): TrainState {
+  const targetT = findClosestSplineT(playerX, playerZ);
+  const targetSample = sampleRailway(targetT);
+  let nextT = state.t;
+  const currentFwdM = forwardDeltaT(state.t, targetT) * RAILWAY_TOTAL_LENGTH;
+
+  if (currentFwdM > 155 || currentFwdM < 8) {
+    const approachOffsetT = Math.min(0.08, 92 / RAILWAY_TOTAL_LENGTH);
+    nextT = wrapT(targetT - approachOffsetT);
+  }
+
+  const startSample = sampleRailway(nextT);
+  const distM = forwardDeltaT(nextT, targetT) * RAILWAY_TOTAL_LENGTH;
+  const dispatchMps = TRAIN_CRUISE_MPS * 1.28;
+  const speedT = dispatchMps / RAILWAY_TOTAL_LENGTH;
+
+  return {
+    ...state,
+    t: nextT,
+    speed: speedT,
+    speedKmh: Math.round(dispatchMps * 3.6),
+    phase: distM <= APPROACH_DISTANCE_M ? 'approaching' : 'cruising',
+    boardingStatus: distM <= APPROACH_DISTANCE_M ? 'arriving' : 'in_transit',
+    doorOpen: 0,
+    dwellTimer: 0,
+    dwellHold: false,
+    worldX: startSample.x,
+    worldZ: startSample.z,
+    heading: startSample.angle,
+    etaSeconds: distM / Math.max(4, dispatchMps),
+    callTarget: {
+      t: targetT,
+      worldX: targetSample.x,
+      worldZ: targetSample.z,
+      label,
+      arrived: false,
+    },
   };
 }
 
@@ -603,6 +739,106 @@ export function stepTrainState(state: TrainState, dt: number): TrainState {
     : null;
 
   const prevT = t;
+  let callTarget = state.callTarget ? { ...state.callTarget } : null;
+
+  // Priority: Live Trackside Train Call ("Come for me anywhere on the track!")
+  if (callTarget) {
+    if (callTarget.arrived) {
+      speed = 0;
+      phase = 'stopped';
+      dwellHold = true;
+      doorOpen = Math.min(1, doorOpen + clampedDt * 1.45);
+      const sample = sampleRailway(t);
+      return {
+        ...state,
+        t,
+        speed: 0,
+        speedKmh: 0,
+        phase: 'stopped',
+        boardingStatus: doorOpen >= 0.35 ? 'boarding' : 'waiting',
+        doorOpen,
+        dwellTimer: 0,
+        dwellHold: true,
+        etaSeconds: 0,
+        worldX: sample.x,
+        worldZ: sample.z,
+        heading: sample.angle,
+        callTarget,
+      };
+    }
+
+    const distCallT = forwardDeltaT(t, callTarget.t);
+    const distCallM = distCallT * RAILWAY_TOTAL_LENGTH;
+    doorOpen = Math.max(0, doorOpen - clampedDt * 2.2);
+
+    if (distCallM <= 0.65) {
+      t = callTarget.t;
+      speed = 0;
+      phase = 'stopped';
+      dwellHold = true;
+      callTarget.arrived = true;
+      doorOpen = Math.min(1, doorOpen + clampedDt * 1.5);
+    } else if (distCallM <= APPROACH_DISTANCE_M) {
+      phase = 'approaching';
+      const desiredMps = Math.max(
+        1.5,
+        Math.sqrt(Math.max(0, distCallM) / APPROACH_DISTANCE_M) * (TRAIN_CRUISE_MPS * 1.25)
+      );
+      const desiredT = desiredMps / RAILWAY_TOTAL_LENGTH;
+      speed = speed + (desiredT - speed) * Math.min(1, clampedDt * 5.0);
+      const stepT = speed * clampedDt;
+      if (stepT >= distCallT) {
+        t = callTarget.t;
+        speed = 0;
+        phase = 'stopped';
+        dwellHold = true;
+        callTarget.arrived = true;
+      } else {
+        t = wrapT(t + stepT);
+      }
+    } else {
+      phase = 'cruising';
+      const desiredT = (TRAIN_CRUISE_MPS * 1.32) / RAILWAY_TOTAL_LENGTH;
+      speed = speed + (desiredT - speed) * Math.min(1, clampedDt * 3.0);
+      const stepT = speed * clampedDt;
+      if (stepT >= distCallT) {
+        t = callTarget.t;
+        speed = 0;
+        phase = 'stopped';
+        dwellHold = true;
+        callTarget.arrived = true;
+      } else {
+        t = wrapT(t + stepT);
+      }
+    }
+
+    const sample = sampleRailway(t);
+    const remM = forwardDeltaT(t, callTarget.t) * RAILWAY_TOTAL_LENGTH;
+    const speedMps = speed * RAILWAY_TOTAL_LENGTH;
+    return {
+      ...state,
+      t,
+      speed,
+      speedKmh: Math.round(speedMps * 3.6),
+      phase,
+      boardingStatus: callTarget.arrived
+        ? doorOpen >= 0.35
+          ? 'boarding'
+          : 'waiting'
+        : phase === 'approaching'
+          ? 'arriving'
+          : 'in_transit',
+      doorOpen,
+      dwellTimer: 0,
+      dwellHold,
+      etaSeconds: callTarget.arrived ? 0 : remM / Math.max(3.5, speedMps),
+      worldX: sample.x,
+      worldZ: sample.z,
+      heading: sample.angle,
+      callTarget,
+    };
+  }
+
   const nextStation = STATIONS[nextStationIndex] ?? STATIONS[0];
   const distToNextT = forwardDeltaT(t, nextStation.splineT);
   const distToNextM = distToNextT * RAILWAY_TOTAL_LENGTH;
@@ -785,7 +1021,7 @@ export function canBoardTrain(
 ): boolean {
   if (train.phase !== 'stopped' || train.doorOpen < 0.35) return false;
   const dist = Math.hypot(playerX - train.worldX, playerZ - train.worldZ);
-  return dist < 13.5;
+  return dist < 14.5;
 }
 
 export function getDisembarkPosition(train: TrainState): { x: number; z: number; heading: number } {
@@ -911,5 +1147,6 @@ export function stepTrainManualDrive(
     worldX: sample.x,
     worldZ: sample.z,
     heading: sample.angle,
+    callTarget: null,
   };
 }

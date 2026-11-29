@@ -13,7 +13,7 @@ import {
   MIN_TEMPERATURE_C,
 } from '../game/trainSteam';
 
-import type { OceanThemeId } from '../game/gerstnerOcean';
+import type { OceanBiomeId, OceanThemeId } from '../game/gerstnerOcean';
 
 interface AtmospherePanelProps {
   open: boolean;
@@ -22,13 +22,18 @@ interface AtmospherePanelProps {
   weather: WeatherType;
   season: SeasonType;
   oceanTheme?: OceanThemeId;
+  multiOceanMode?: boolean;
+  autoRainClimate?: boolean;
   temperatureC: number;
   manualTemperatureC: number | null;
   dayCycleMode: DayCyclePreference;
   onSelectTime: (hours: number) => void;
   onSelectWeather: (weather: WeatherType) => void;
+  onToggleAutoRainClimate?: (enabled: boolean) => void;
   onSelectSeason: (season: SeasonType) => void;
   onSelectOceanTheme?: (theme: OceanThemeId) => void;
+  onSetMultiOceanMode?: (enabled: boolean) => void;
+  onExploreOceanBiome?: (biomeId: OceanBiomeId) => void;
   onSelectTemperature: (tempC: number | null) => void;
   onChangeDayCycle: (mode: DayCyclePreference) => void;
   onClose: () => void;
@@ -76,13 +81,18 @@ export const AtmospherePanel: React.FC<AtmospherePanelProps> = ({
   weather,
   season,
   oceanTheme = 'bengal',
+  multiOceanMode = true,
+  autoRainClimate = true,
   temperatureC,
   manualTemperatureC,
   dayCycleMode,
   onSelectTime,
   onSelectWeather,
+  onToggleAutoRainClimate,
   onSelectSeason,
   onSelectOceanTheme,
+  onSetMultiOceanMode,
+  onExploreOceanBiome,
   onSelectTemperature,
   onChangeDayCycle,
   onClose,
@@ -273,8 +283,25 @@ export const AtmospherePanel: React.FC<AtmospherePanelProps> = ({
 
         {/* Calm & Light Weather Selector */}
         <div>
-          <div className="flex items-center justify-between text-xs text-[#E4CFC3] mb-1.5">
-            <span>Calm &amp; Light Weather</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-[#E4CFC3] mb-1.5">
+            <span className="flex items-center gap-1.5">
+              <span>Calm &amp; Light Weather</span>
+              {onToggleAutoRainClimate && (
+                <button
+                  type="button"
+                  data-testid="auto-rain-climate-toggle"
+                  aria-pressed={autoRainClimate}
+                  onClick={() => onToggleAutoRainClimate(!autoRainClimate)}
+                  className={`px-1.5 py-0.5 text-[10px] rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                    autoRainClimate
+                      ? 'bg-[#7ED6F5] border-[#D0F3FF] text-[#0E1E2E] font-semibold'
+                      : 'bg-[#231C38] border-[#F5D6C0]/25 text-[#DCD0E5] hover:bg-[#2E2548]'
+                  }`}
+                >
+                  Auto Rain: {autoRainClimate ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </span>
             <span className="font-display text-[#F4C9AD]">
               {WEATHER_LABELS[weather].name} · {WEATHER_LABELS[weather].jp}
             </span>
@@ -341,31 +368,49 @@ export const AtmospherePanel: React.FC<AtmospherePanelProps> = ({
         </div>
       </div>
 
-      {/* Ocean Basin Optics Switcher (Bay of Bengal / North Atlantic / Pacific Reef) */}
+      {/* Three Distinct Climate-Specific Ocean Environments */}
       {onSelectOceanTheme && (
         <div className="mt-3 pt-3 border-t border-emerald-300/18">
           <div className="flex items-center justify-between text-xs text-emerald-200 mb-1.5">
             <span className="inline-flex items-center gap-1.5 font-medium">
               <Waves className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Realistic Ocean Optics (Gerstner Wave Physics)</span>
+              <span>3 Climate Oceans (Coral Reef · Deep Trench · Arctic Ice Sea)</span>
             </span>
             <span className="text-[11px] text-[#B7C7E3]">
-              {oceanTheme === 'bengal'
-                ? 'Bay of Bengal Coast'
+              {multiOceanMode
+                ? 'All 3 Distinct Oceans Live'
+                : oceanTheme === 'bengal'
+                ? 'Coral Reef Sea Optics'
                 : oceanTheme === 'atlantic'
-                ? 'North Atlantic Swell'
-                : 'Pacific Reef & Shore'}
+                ? 'Arctic Ice Sea Optics'
+                : 'Deep-Sea Trench Optics'}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {onSetMultiOceanMode && (
+              <button
+                type="button"
+                data-testid="ocean-theme-multi-btn"
+                aria-pressed={multiOceanMode}
+                onClick={() => onSetMultiOceanMode(true)}
+                className={`px-2 py-1.5 text-xs rounded border transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  multiOceanMode
+                    ? 'bg-emerald-300 border-emerald-100 text-[#0B1F1C] font-semibold'
+                    : 'bg-[#17282A] border-emerald-300/25 text-emerald-100 hover:bg-[#1E3639]'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${multiOceanMode ? 'bg-[#0B1F1C]' : 'bg-sky-300'}`} />
+                <span>3 Oceans Live</span>
+              </button>
+            )}
             {(
               [
-                { id: 'bengal', label: 'Bay of Bengal', dot: 'bg-emerald-400' },
-                { id: 'atlantic', label: 'Atlantic Ocean', dot: 'bg-teal-400' },
-                { id: 'pacific', label: 'Pacific Reef', dot: 'bg-cyan-400' },
+                { id: 'bengal', label: 'Coral Reef Sea', dot: 'bg-teal-300' },
+                { id: 'pacific', label: 'Deep-Sea Trench', dot: 'bg-indigo-400' },
+                { id: 'atlantic', label: 'Arctic Ice Sea', dot: 'bg-sky-200' },
               ] as const
             ).map((opt) => {
-              const active = oceanTheme === opt.id;
+              const active = !multiOceanMode && oceanTheme === opt.id;
               return (
                 <button
                   key={opt.id}
@@ -373,7 +418,7 @@ export const AtmospherePanel: React.FC<AtmospherePanelProps> = ({
                   data-testid={`ocean-theme-${opt.id}-btn`}
                   aria-pressed={active}
                   onClick={() => onSelectOceanTheme(opt.id)}
-                  className={`px-2.5 py-1.5 text-xs rounded border transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                  className={`px-2 py-1.5 text-xs rounded border transition-colors cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                     active
                       ? 'bg-emerald-300 border-emerald-100 text-[#0B1F1C] font-semibold'
                       : 'bg-[#17282A] border-emerald-300/25 text-emerald-100 hover:bg-[#1E3639]'
@@ -385,6 +430,43 @@ export const AtmospherePanel: React.FC<AtmospherePanelProps> = ({
               );
             })}
           </div>
+          {onExploreOceanBiome && (
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              {(
+                [
+                  {
+                    id: 'coral_reef',
+                    title: 'Dive Coral Reef',
+                    sub: 'Sunlit Turquoise · Manta Rays, Turtles, Reef Sharks',
+                    cls: 'bg-[#113136] border-teal-300/35 text-teal-100 hover:bg-[#164249]',
+                  },
+                  {
+                    id: 'deep_trench',
+                    title: 'Dive Deep-Sea Trench',
+                    sub: 'Abyssal Vents · Anglerfish, Giant Squid, Whales',
+                    cls: 'bg-[#151836] border-indigo-400/35 text-indigo-100 hover:bg-[#1E234D]',
+                  },
+                  {
+                    id: 'arctic_ice_sea',
+                    title: 'Dive Arctic Ice Sea',
+                    sub: 'Floating Icebergs · Orcas, Narwhals, Belugas, Penguins',
+                    cls: 'bg-[#13293F] border-sky-200/40 text-sky-100 hover:bg-[#1A3957]',
+                  },
+                ] as const
+              ).map((dest) => (
+                <button
+                  key={dest.id}
+                  type="button"
+                  data-testid={`explore-ocean-${dest.id}-btn`}
+                  onClick={() => onExploreOceanBiome(dest.id)}
+                  className={`px-2.5 py-1.5 rounded border text-left transition-colors cursor-pointer ${dest.cls}`}
+                >
+                  <div className="text-xs font-semibold">{dest.title}</div>
+                  <div className="text-[10px] opacity-80 leading-tight">{dest.sub}</div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

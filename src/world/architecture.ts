@@ -439,9 +439,9 @@ export function createWorldArchitecture(
     const s = sampleRailway(t);
     const nx = -s.tz;
     const nz = s.tx;
-    if (s.y > 0.45) {
+    if (s.y > 0.45 && s.gradeType === 'elevated') {
       elevatedSamples.push({ x: s.x, y: s.y, z: s.z, angle: s.angle, pitch: s.pitch, nx, nz });
-    } else if (s.y < -0.35) {
+    } else if (s.y < -0.35 && s.gradeType === 'subway_tunnel') {
       subwaySamples.push({ x: s.x, y: s.y, z: s.z, angle: s.angle, pitch: s.pitch, nx, nz, t });
     }
   }
@@ -607,7 +607,7 @@ export function createWorldArchitecture(
   const bridgeCheckCount = 620;
   for (let i = 0; i < bridgeCheckCount; i++) {
     const s = sampleRailway(i / bridgeCheckCount);
-    if (isOceanAt(s.x, s.z)) {
+    if (isOceanAt(s.x, s.z) && s.gradeType === 'surface') {
       seaBridgeDeckSamples.push({
         x: s.x,
         z: s.z,
