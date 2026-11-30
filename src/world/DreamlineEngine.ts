@@ -10,6 +10,20 @@ import {
   type GraphicsQualityProfile,
 } from '../game/graphicsQuality';
 import {
+  ChunkStreamScheduler,
+  WorldSpatialIndex,
+} from '../game/worldSpatialEngine';
+import {
+  computeTerrainChunkBuffers,
+  type TerrainChunkRequest,
+  type TerrainChunkResult,
+} from '../workers/terrainChunkWorker';
+import { BvhWorldRaycaster } from './bvhSpatialRaycast';
+import {
+  buildSakuraTunnelChannelWorld,
+  type SakuraTunnelChannelWorld,
+} from './sakuraTunnelChannelWorld';
+import {
   cancelSnowmanTaxi as cancelSnowmanTaxiLogic,
   createInitialSnowmanTaxiState,
   dispatchSnowmanTaxi as dispatchSnowmanTaxiLogic,
@@ -761,7 +775,30 @@ export class DreamlineEngine {
   private voxelSkyIslesWorld: VoxelSkyIslesWorldHandle;
   private creatorStudioWorld: CreatorStudioWorldHandle;
   private japaneseCanalDistrictWorld: JapaneseCanalDistrictWorldHandle;
+  private sakuraTunnelChannelWorld: SakuraTunnelChannelWorld;
   private wildlifeIslandWorld: WildlifeIslandWorldHandle;
+  private readonly bvhRaycaster = new BvhWorldRaycaster();
+  private readonly interactableSpatialIndex = new WorldSpatialIndex<InteractableItem>();
+  private readonly chunkScheduler = new ChunkStreamScheduler({
+    chunkSize: 128,
+    nearRing: 1,
+    midRing: 2,
+    farRing: 3,
+    maxCachedChunks: 64,
+  });
+  private terrainChunkWorker: Worker | null = null;
+  private chunkWorkerReqSeq = 1;
+  private readonly pendingChunkJobs = new Map<number, { key: string; lod: 'near' | 'mid' | 'far' }>();
+  private lastChunkStreamCenter = '';
+  private readonly _lightBudgetCandidates: Array<{
+    light: THREE.PointLight | THREE.SpotLight;
+    distSq: number;
+    priority: number;
+  }> = [];
+  private readonly _nearbyCamColliders: AabbCollider[] = [];
+  private readonly _camFocusVec = new THREE.Vector3();
+  private readonly _camDesiredVec = new THREE.Vector3();
+  private readonly _camClearanceVec = new THREE.Vector3();
   private wildlifeIslandActors: WildlifeIslandActor[] = createWildlifeIslandActors();
   private wildlifeIslandDiscovered = new Set<WildlifeIslandSpeciesId>();
   private wildlifeIslandHud: WildlifeIslandHudState = createInitialWildlifeIslandHudState();
@@ -1128,6 +1165,9 @@ export class DreamlineEngine {
     this.regionsWorld = buildRegionsWorld(this.textures);
     this.scene.add(this.regionsWorld.group);
 
+    this.sakuraTunnelChannelWorld = buildSakuraTunnelChannelWorld(this.textures, this.isSoftwareGl);
+    this.scene.add(this.sakuraTunnelChannelWorld.group);
+
     this.adventureSkyBridgeWorld = buildAdventureSkyBridgeWorld();
     this.scene.add(this.adventureSkyBridgeWorld.group);
 
@@ -1362,6 +1402,7 @@ export class DreamlineEngine {
       ...this.architecture.colliders,
       ...this.personalHome.colliders,
       ...this.regionsWorld.colliders,
+      ...this.sakuraTunnelChannelWorld.colliders,
       ...this.enchantedForest.colliders,
       ...this.exhibitionComplexWorld.colliders,
       ...this.desertOasisWorld.colliders,
@@ -1375,6 +1416,7 @@ export class DreamlineEngine {
       ...this.architecture.interactables,
       ...this.personalHome.interactables,
       ...this.regionsWorld.interactables,
+      ...this.sakuraTunnelChannelWorld.interactables,
       ...this.vehiclesWorld.interactables,
       ...this.enchantedForest.interactables,
       ...this.peopleSystem.interactables,
@@ -1408,6 +1450,29 @@ export class DreamlineEngine {
         radius: 6.5,
       },
     ];
+
+    // Build O(log N) RBush spatial index over all static world interactables
+    this.interactableSpatialIndex.clear();
+    this.interactableSpatialIndex.loadMany([
+      ...this.allInteractables.map((item) => ({ x: item.x, z: item.z, radius: item.radius, data: item })),
+      ...this.frozenKingdom.surfaceInteractables.map((item) => ({
+        x: item.x,
+        z: item.z,
+        radius: item.radius,
+        data: item,
+      })),
+    ]);
+
+    // Build three-mesh-bvh spatial bounds trees for accelerated camera wall-clearance checks
+    this.bvhRaycaster.registerObject(this.architecture.group, 12);
+    this.bvhRaycaster.registerObject(this.personalHome.group, 12);
+    this.bvhRaycaster.registerObject(this.sakuraTunnelChannelWorld.group, 12);
+    this.container.dataset.bvhMeshes = String(this.bvhRaycaster.meshCount);
+    this.container.dataset.sakuraChannel = 'combined';
+
+    // Initialize Web Worker terrain chunk streaming scheduler (with graceful main-thread fallback)
+    this.initTerrainChunkWorker();
+    this.stepChunkStreaming();
 
     this.audio = new DreamlineAudio();
     this.audio.setVolumes(this.settings.soundVolume, this.settings.musicVolume, this.settings.muted);
@@ -1513,17 +1578,81 @@ export class DreamlineEngine {
     this.tick();
   }
 
+  private initTerrainChunkWorker(): void {
+    if (typeof Worker === 'undefined') return;
+    try {
+      const worker = new Worker(new URL('../workers/terrainChunkWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (ev: MessageEvent<TerrainChunkResult>) => {
+        if (this.disposed) return;
+        const job = this.pendingChunkJobs.get(ev.data.requestId);
+        if (!job) return;
+        this.pendingChunkJobs.delete(ev.data.requestId);
+        this.chunkScheduler.markLoaded(job.key, job.lod);
+        this.container.dataset.cachedChunks = String(this.chunkScheduler.getCachedCount());
+      };
+      worker.onerror = () => {
+        this.terrainChunkWorker?.terminate();
+        this.terrainChunkWorker = null;
+      };
+      this.terrainChunkWorker = worker;
+    } catch {
+      this.terrainChunkWorker = null;
+    }
+  }
+
+  private stepChunkStreaming(): void {
+    const coord = this.chunkScheduler.worldToChunk(this.playerX, this.playerZ);
+    if (coord.key === this.lastChunkStreamCenter && this.chunkScheduler.getCachedCount() > 0) {
+      return;
+    }
+    const schedule = this.chunkScheduler.update(this.playerX, this.playerZ);
+    this.lastChunkStreamCenter = schedule.centerKey;
+    this.container.dataset.chunkCenter = schedule.centerKey;
+    this.container.dataset.activeChunks = String(schedule.activeChunks.size);
+
+    // Drop cancelled in-flight job trackers
+    if (schedule.toCancel.length > 0) {
+      const cancelSet = new Set(schedule.toCancel);
+      for (const [reqId, job] of this.pendingChunkJobs) {
+        if (cancelSet.has(job.key)) this.pendingChunkJobs.delete(reqId);
+      }
+    }
+
+    // Dispatch up to 4 nearest chunks per boundary crossing to keep main thread buttery smooth
+    const maxDispatch = Math.min(4, schedule.toLoad.length);
+    for (let i = 0; i < maxDispatch; i++) {
+      const item = schedule.toLoad[i];
+      const gridResolution = item.lod === 'near' ? 24 : item.lod === 'mid' ? 12 : 6;
+      const reqId = this.chunkWorkerReqSeq++;
+      const req: TerrainChunkRequest = {
+        requestId: reqId,
+        cx: item.cx,
+        cz: item.cz,
+        chunkSize: this.chunkScheduler.chunkSize,
+        gridResolution,
+        seed: 20260402,
+      };
+      if (this.terrainChunkWorker) {
+        this.pendingChunkJobs.set(reqId, { key: item.key, lod: item.lod });
+        this.terrainChunkWorker.postMessage(req);
+      } else {
+        computeTerrainChunkBuffers(req);
+        this.chunkScheduler.markLoaded(item.key, item.lod);
+      }
+    }
+    this.container.dataset.cachedChunks = String(this.chunkScheduler.getCachedCount());
+  }
+
   private updateLocalLightBudget(): void {
     const lights = this.sceneLocalLights;
     if (lights.length === 0) return;
 
     // Keep an invariant count of exactly 2 visible PointLights so NUM_POINT_LIGHTS is locked at 2 across the entire session (zero shader recompilation!)
     const targetActive = 2;
-    const candidates: Array<{
-      light: THREE.PointLight | THREE.SpotLight;
-      distSq: number;
-      priority: number;
-    }> = [];
+    const candidates = this._lightBudgetCandidates;
+    candidates.length = 0;
 
     for (let i = 0; i < lights.length; i++) {
       const light = lights[i];
@@ -3055,10 +3184,10 @@ export class DreamlineEngine {
       });
     } else if (this.activeVehicle === 'batmobile') {
       this.batmobileWorld.group.visible = true;
-      this.batmobileWorld.update(this.batmobileState, 0.016, this.elapsed, 0.95);
+      this.batmobileWorld.update(this.batmobileState, this.elapsed, 0.95);
     } else if (this.activeVehicle === 'aetheria_v01') {
       this.aetheriaV01World.group.visible = true;
-      this.aetheriaV01World.update(this.aetheriaV01State, 0.016, this.elapsed, 0.95);
+      this.aetheriaV01World.sync(this.aetheriaV01State, this.elapsed, 0.016, true);
     } else if (this.activeVehicle === 'train' && this.undergroundRailState) {
       this.trainRig.group.visible = true;
       this.trainRig.update(
@@ -3170,7 +3299,7 @@ export class DreamlineEngine {
     this.undergroundRoadWorld.tunnelInteriorGroup.visible = false;
     this.setSurfaceGroupsVisible(true);
     this.scene.background = this.sceneBgColor;
-    if (this.navigationTarget?.id.startsWith('underground_exit_')) {
+    if (this.navTarget?.id.startsWith('underground_exit_')) {
       this.clearNavigationTarget();
     }
 
@@ -8961,6 +9090,13 @@ export class DreamlineEngine {
       return;
     }
 
+    if (prompt.kind === 'sakura_tunnel_portal') {
+      this.audio.playStationChime();
+      this.teleportToCanalDistrict();
+      this.showNotice('Glided through the Combined Sakura Tunnel-Channel directly to Sakura Horikawa Canal District!');
+      return;
+    }
+
     if (prompt.kind === 'terrace_aircraft_lever') {
       this.audio.playStationChime();
       this.callbacks.onModeChangeRequest('mobile_phone');
@@ -9381,17 +9517,18 @@ export class DreamlineEngine {
     let best: InteractableItem | null = null;
     let bestDist = Infinity;
     const midnightItems = this.midnightPortal.getActiveInteractables(this.timeHours);
-    const candidates = [
-      ...this.allInteractables,
-      ...this.frozenKingdom.surfaceInteractables,
-      ...midnightItems,
-    ];
-    for (const item of candidates) {
+    const searchRadius = 18 + scaleMetrics.interactionRadiusBonus;
+    const spatialHits = this.interactableSpatialIndex.queryRadius(
+      this.playerX,
+      this.playerZ,
+      searchRadius
+    );
+    const evalCandidate = (item: InteractableItem) => {
       // Keep the secret floor hatch entrance hidden until the house button opens it!
       if (item.kind === 'home_vault_enter' && this.homeVaultState.hatchOpenProgress < 0.35) {
-        continue;
+        return;
       }
-      if (Math.abs(this.playerY - item.y) > 2.2 + scaleMetrics.interactionRadiusBonus * 0.35) continue;
+      if (Math.abs(this.playerY - item.y) > 2.2 + scaleMetrics.interactionRadiusBonus * 0.35) return;
       const d = Math.hypot(this.playerX - item.x, this.playerZ - item.z);
       const effectiveRadius =
         item.kind === 'giant_igloo_man' || item.kind === 'iceland_return'
@@ -9401,6 +9538,12 @@ export class DreamlineEngine {
         bestDist = d;
         best = item;
       }
+    };
+    for (let i = 0; i < spatialHits.length; i++) {
+      evalCandidate(spatialHits[i].data);
+    }
+    for (let i = 0; i < midnightItems.length; i++) {
+      evalCandidate(midnightItems[i]);
     }
     return best;
   }
@@ -11823,6 +11966,80 @@ export class DreamlineEngine {
         );
       }
 
+      // Emit real-time Kelvin V-wakes into the Gerstner Ocean Shader for moving boats, Jet Skis, submarine & swimmer
+      for (let i = 0; i < this.boats.length; i++) {
+        const boat = this.boats[i];
+        if (boat.waterZone === 'ocean' && Math.abs(boat.speed) > 0.85) {
+          this.regionsWorld.emitWatercraftWake(
+            `boat_${boat.id}`,
+            boat.x,
+            boat.z,
+            boat.heading,
+            boat.speed,
+            boat.id === 'sovereign_ship' ? 6.4 : 3.2,
+            dt
+          );
+        }
+      }
+      if (Math.abs(this.sportJetSkiState.speed) > 0.85) {
+        this.regionsWorld.emitWatercraftWake(
+          'jetski_sport',
+          this.sportJetSkiState.x,
+          this.sportJetSkiState.z,
+          this.sportJetSkiState.heading,
+          this.sportJetSkiState.speed,
+          2.2,
+          dt
+        );
+      }
+      if (Math.abs(this.perfJetSkiState.speed) > 0.85) {
+        this.regionsWorld.emitWatercraftWake(
+          'jetski_perf',
+          this.perfJetSkiState.x,
+          this.perfJetSkiState.z,
+          this.perfJetSkiState.heading,
+          this.perfJetSkiState.speed,
+          2.3,
+          dt
+        );
+      }
+      if (this.submarineState.depth < 2.2 && Math.abs(this.submarineState.speed) > 0.85) {
+        this.regionsWorld.emitWatercraftWake(
+          'submarine',
+          this.submarineState.x,
+          this.submarineState.z,
+          this.submarineState.heading,
+          this.submarineState.speed,
+          4.2,
+          dt
+        );
+      }
+      if (this.aetheriaV01State.onWater && Math.abs(this.aetheriaV01State.speed) > 0.85) {
+        this.regionsWorld.emitWatercraftWake(
+          'aetheria_v01',
+          this.aetheriaV01State.x,
+          this.aetheriaV01State.z,
+          this.aetheriaV01State.heading,
+          this.aetheriaV01State.speed,
+          3.4,
+          dt
+        );
+      }
+      if (this.isSwimming && isOceanAt(this.playerX, this.playerZ)) {
+        const swimSpd = Math.hypot(this.playerVx, this.playerVz);
+        if (swimSpd > 0.9) {
+          this.regionsWorld.emitWatercraftWake(
+            'player_swim',
+            this.playerX,
+            this.playerZ,
+            this.playerHeading,
+            swimSpd,
+            1.8,
+            dt
+          );
+        }
+      }
+
       this.regionsWorld.update(
         this.elapsed,
         dt,
@@ -11835,6 +12052,8 @@ export class DreamlineEngine {
         this.playerZ,
         this.weather
       );
+      this.sakuraTunnelChannelWorld.update(dt, this.elapsed, worldGlow);
+      this.stepChunkStreaming();
       const distToSkyBridge = Math.hypot(
         this.playerX - ADVENTURE_BRIDGE_MID_X,
         this.playerZ - ADVENTURE_BRIDGE_Z
@@ -14393,11 +14612,12 @@ export class DreamlineEngine {
     const rawDirX = Math.sin(this.camYaw) * horiz;
     const rawDirZ = Math.cos(this.camYaw) * horiz;
 
-    // Pre-filtered 12-step collision raycast paired with asymmetric boom spring recovery (10x faster than testing full collider array 12x!)
+    // Pre-filtered 10-step AABB + three-mesh-bvh accelerated camera clearance (zero per-frame GC!)
     let desiredBoomScale = 1.0;
     if (!this.icelandState.isGiant && !this.homeVaultState.inVault) {
       const reach = Math.hypot(rawDirX, rawDirZ) + 2.0;
-      const nearbyCamColliders: AabbCollider[] = [];
+      const nearbyCamColliders = this._nearbyCamColliders;
+      nearbyCamColliders.length = 0;
       for (let i = 0; i < this.allColliders.length; i++) {
         const c = this.allColliders[i];
         if (c.maxY !== undefined && this.playerY > c.maxY) continue;
@@ -14429,6 +14649,30 @@ export class DreamlineEngine {
           if (hit) {
             desiredBoomScale = Math.max(0.32, (s - 1) / steps);
             break;
+          }
+        }
+      }
+
+      // Secondary three-mesh-bvh precision wall-clearance probe for complex architecture/tunnels
+      if (this.bvhRaycaster.meshCount > 0 && !this.inUndergroundRoad && !this.inUndergroundMetro && !this.inUndergroundCave) {
+        const rawVertY = Math.sin(this.camPitch) * effectiveDist + 0.35 * metrics.cameraDistanceMultiplier;
+        this._camFocusVec.set(this.playerX, camAnchorY + focusHeight, this.playerZ);
+        this._camDesiredVec.set(
+          this.playerX + rawDirX * desiredBoomScale,
+          camAnchorY + focusHeight + rawVertY * desiredBoomScale,
+          this.playerZ + rawDirZ * desiredBoomScale
+        );
+        const bvhHit = this.bvhRaycaster.raycastCameraClearance(
+          this._camFocusVec,
+          this._camDesiredVec,
+          0.48,
+          this._camClearanceVec
+        );
+        if (bvhHit) {
+          const totalLen = this._camFocusVec.distanceTo(this._camDesiredVec);
+          if (totalLen > 0.35) {
+            const safeLen = this._camFocusVec.distanceTo(bvhHit);
+            desiredBoomScale = Math.min(desiredBoomScale, Math.max(0.32, (safeLen / totalLen) * desiredBoomScale));
           }
         }
       }
@@ -14499,6 +14743,7 @@ export class DreamlineEngine {
     this.container.dataset.camYaw = this.camYaw.toFixed(3);
     this.container.dataset.camFov = this.camera.fov.toFixed(1);
     this.container.dataset.oceanSwimSeconds = this.snowmanRescueState.oceanSwimSeconds.toFixed(1);
+    this.container.dataset.wakeActive = String(this.regionsWorld.getWakeField().getActiveCount());
     const baseLoc = getLocationAt(this.playerX, this.playerZ);
     const midnightOpen = isMidnightFrontierOpen(this.timeHours);
     const inMidnightValley =
@@ -15227,12 +15472,19 @@ export class DreamlineEngine {
     dom.removeEventListener('wheel', this.onWheel);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
 
+    this.terrainChunkWorker?.terminate();
+    this.terrainChunkWorker = null;
+    this.pendingChunkJobs.clear();
+    this.interactableSpatialIndex.clear();
+    this.bvhRaycaster.dispose();
+
     this.audio.dispose();
     this.playerLanternRig.dispose();
     this.playerRig.dispose();
     this.companionRig.dispose();
     this.personalHome.dispose();
     this.regionsWorld.dispose();
+    this.sakuraTunnelChannelWorld.dispose();
     this.adventureSkyBridgeWorld.dispose();
     this.undergroundRoadWorld.dispose();
     this.vehiclesWorld.dispose();

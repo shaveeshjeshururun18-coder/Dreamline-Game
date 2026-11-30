@@ -20,6 +20,7 @@ import {
   resolveWildlifeSeasonalZone,
   type SeasonalMigrationSummary,
 } from './seasonalMigration';
+import { sharedWildlifeBrainRegistry } from './yukaWildlifeBrain';
 
 export const WILDLIFE_ISLAND_CENTER = { x: 725, z: -155 } as const;
 export const WILDLIFE_ISLAND_LAND_RADIUS = 108.0;
@@ -883,70 +884,25 @@ export function stepWildlifeIslandActors(
       a.speciesId === 'african_lion' ||
       a.speciesId === 'timber_wolf';
 
-    // State timer cycling between active roaming, grazing/drinking pauses, and predator prowls
-    a.stateTimer -= stepDt;
-    if (a.stateTimer <= 0) {
-      const cycle = Math.abs(Math.sin(elapsed * 0.37 + a.phase * 2.1));
-      if (spec.isAquatic) {
-        a.behavior =
-          a.speciesId === 'nile_crocodile'
-            ? cycle < 0.35
-              ? 'sunning'
-              : 'roaming'
-            : cycle < 0.45
-            ? 'drinking'
-            : 'roaming';
-        a.stateTimer = 3.5 + cycle * 4.5;
-      } else if (isBigCatOrWolf) {
-        a.behavior = cycle < 0.36 ? 'prowling' : cycle < 0.58 ? 'sprinting' : 'roaming';
-        a.stateTimer = 3.2 + cycle * 4.2;
-      } else if (a.speciesId === 'silverback_gorilla' || a.speciesId === 'zebra' || a.speciesId === 'spotted_deer') {
-        a.behavior = cycle < 0.28 ? 'grazing' : cycle < 0.54 ? 'playful' : 'roaming';
-        a.stateTimer = 3.0 + cycle * 4.0;
-      } else {
-        a.behavior = cycle < 0.34 ? 'grazing' : 'roaming';
-        a.stateTimer = 3.6 + cycle * 4.6;
-      }
-    }
+    const homeWorldX = WILDLIFE_ISLAND_CENTER.x + a.homeLx;
+    const homeWorldZ = WILDLIFE_ISLAND_CENTER.z + a.homeLz;
+    const lagoonWorldX = WILDLIFE_ISLAND_CENTER.x + WILDLIFE_LAGOON_CENTER.lx;
+    const lagoonWorldZ = WILDLIFE_ISLAND_CENTER.z + WILDLIFE_LAGOON_CENTER.lz;
+    const isMigrating = !spec.isAquatic && distSeasonal > seasonalZone.radius * 1.1;
 
-    // Player proximity lively reaction + seasonal habitat migration!
+    // Compute waypoint / seasonal habitat target for Yuka steering brain
     let targetX: number;
     let targetZ: number;
-    let speedMult = 1.0;
-
-    if (onIsland && distP < 18 && distP > 0.5 && spec.isShy) {
-      // Shy deer & zebras bound away along natural curved escape arcs
-      a.behavior = 'sprinting';
-      a.alertBoost = 1.0;
-      const escapeAng = Math.atan2(dzP, dxP) + Math.sin(elapsed * 0.8 + a.phase) * 0.38;
-      targetX = a.x + Math.cos(escapeAng) * 20;
-      targetZ = a.z + Math.sin(escapeAng) * 20;
-      speedMult = 1.52;
-    } else if (onIsland && distP < 20 && isBigCatOrWolf && !spec.isAquatic) {
-      // Predators stalk in a cautious curved arc around the explorer rather than freezing awkwardly
-      a.behavior = distP < 12 ? 'alert' : 'prowling';
-      a.alertBoost = 1.0;
+    if (onIsland && distP < 20 && isBigCatOrWolf && !spec.isAquatic) {
       const stalkAng = Math.atan2(dzP, dxP) + (i % 2 === 0 ? 1.1 : -1.1);
       targetX = playerX + Math.cos(stalkAng) * 14;
       targetZ = playerZ + Math.sin(stalkAng) * 14;
-      speedMult = distP < 12 ? 0.14 : 0.62;
-    } else if (onIsland && distP < 14 && !spec.isShy && !spec.isAquatic) {
-      // Majestic wildlife (elephants, gorillas, rhinos, giraffes) turn alertly & greet!
-      a.behavior = 'alert';
-      a.alertBoost = 1.0;
-      targetX = playerX;
-      targetZ = playerZ;
-      speedMult = 0.08;
-    } else if (!spec.isAquatic && distSeasonal > seasonalZone.radius * 1.1) {
-      // Seasonal wildlife migration across Vana Wildlife Sanctuary Island!
-      a.alertBoost = Math.max(0, a.alertBoost - stepDt * 1.4);
-      a.behavior = 'migrating';
-      const migAng = Math.atan2(migWorldZ - a.z, migWorldX - a.x) + Math.sin(elapsed * 0.35 + a.phase) * 0.25;
+    } else if (isMigrating) {
+      const migAng =
+        Math.atan2(migWorldZ - a.z, migWorldX - a.x) + Math.sin(elapsed * 0.35 + a.phase) * 0.25;
       targetX = a.x + Math.cos(migAng) * 18;
       targetZ = a.z + Math.sin(migAng) * 18;
-      speedMult = isBigCatOrWolf ? 0.82 : 0.9;
     } else {
-      a.alertBoost = Math.max(0, a.alertBoost - stepDt * 1.4);
       const wp = a.waypoints[a.waypointIndex];
       const wobbleX = Math.sin(elapsed * 0.35 + a.phase) * (a.patrolRadius * 0.45);
       const wobbleZ = Math.cos(elapsed * 0.29 + a.phase * 1.3) * (a.patrolRadius * 0.45);
@@ -958,25 +914,57 @@ export function stepWildlifeIslandActors(
       if (Math.hypot(targetX - a.x, targetZ - a.z) < 5.0) {
         a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
       }
-
-      if (a.behavior === 'grazing' || a.behavior === 'drinking' || a.behavior === 'sunning') {
-        speedMult = 0.14;
-      } else if (a.behavior === 'prowling') {
-        speedMult = 0.58;
-      } else if (a.behavior === 'sprinting' || a.behavior === 'playful') {
-        speedMult = 1.44;
-      }
     }
 
+    // Step Yuka 7-state FSM (REST -> GRAZE -> DRINK -> ROAM -> ALERT -> FLEE -> RETURN_HOME)
+    // with automatic 3-tier distance LOD (60Hz near <45m, 15Hz mid <110m, 3Hz far >=110m)
+    const brainOut = sharedWildlifeBrainRegistry.step({
+      uid: a.uid,
+      speciesId: a.speciesId,
+      x: a.x,
+      z: a.z,
+      heading: a.heading,
+      baseSpeed: a.speed,
+      isShy: Boolean(spec.isShy),
+      isPredator: isBigCatOrWolf,
+      isAquatic: Boolean(spec.isAquatic),
+      homeX: homeWorldX,
+      homeZ: homeWorldZ,
+      targetX,
+      targetZ,
+      lagoonX: lagoonWorldX,
+      lagoonZ: lagoonWorldZ,
+      playerX,
+      playerZ,
+      playerOnIsland: onIsland,
+      migrating: isMigrating,
+      phase: a.phase,
+      dt: stepDt,
+    });
+
+    a.behavior = brainOut.behavior;
+    if (brainOut.stateId === 'ALERT' || brainOut.stateId === 'FLEE') {
+      a.alertBoost = 1.0;
+    } else {
+      a.alertBoost = Math.max(0, a.alertBoost - stepDt * 1.4);
+    }
+
+    const speedMult = brainOut.speedScale;
+    const steerMag = Math.hypot(brainOut.vx, brainOut.vz);
     const toX = targetX - a.x;
     const toZ = targetZ - a.z;
     const toDist = Math.hypot(toX, toZ);
-    if (toDist > 0.25) {
-      const desiredHeading = Math.atan2(toX, toZ);
+    if (steerMag > 0.05 || toDist > 0.25) {
+      const desiredHeading =
+        brainOut.stateId === 'ALERT' && !isBigCatOrWolf && onIsland && distP < 16
+          ? Math.atan2(playerX - a.x, playerZ - a.z)
+          : steerMag > 0.05
+            ? brainOut.desiredHeading
+            : Math.atan2(toX, toZ);
       let dH = desiredHeading - a.heading;
       while (dH > Math.PI) dH -= Math.PI * 2;
       while (dH < -Math.PI) dH += Math.PI * 2;
-      const turnRate = a.behavior === 'prowling' ? 2.4 : a.behavior === 'sprinting' ? 4.2 : 3.0;
+      const turnRate = a.behavior === 'prowling' ? 2.4 : a.behavior === 'sprinting' ? 4.4 : 3.2;
       a.heading += dH * Math.min(1, stepDt * turnRate);
 
       const alignFactor = Math.max(0.45, Math.cos(Math.min(Math.PI * 0.5, Math.abs(dH))));

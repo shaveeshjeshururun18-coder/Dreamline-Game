@@ -151,6 +151,12 @@ import {
   isOnWildlifeArrivalPier,
   isOnWildlifeIsland,
 } from './wildlifeIsland';
+import {
+  applySakuraChannelTerrainHeight,
+  isInSakuraStationChannelWater,
+  isOnSakuraChannelBridge,
+  sakuraChannelBridgeHeightAt,
+} from './sakuraTunnelChannel';
 
 export interface Vec2 {
   x: number;
@@ -1293,6 +1299,9 @@ export function groundHeightAt(x: number, z: number): number {
     }
   }
 
+  // Carve Combined Sakura Tunnel-Channel trough cleanly along north front of Sakuragawa Main Station
+  h = applySakuraChannelTerrainHeight(x, z, h);
+
   return h;
 }
 
@@ -1306,6 +1315,12 @@ export function walkableHeightAt(x: number, z: number): number {
   // Poongavanam main station concrete platform (x: -13.5..13.5, z: 12.1..16.5)
   if (x >= -13.6 && x <= 13.6 && z >= 12.0 && z <= 16.6) {
     return Math.max(base, 0.85);
+  }
+
+  // Central Walkable Arched Sakura Footbridge over the Sakuragawa Combined Sakura Tunnel-Channel
+  const sakuraBridgeY = sakuraChannelBridgeHeightAt(x, z);
+  if (sakuraBridgeY !== null) {
+    return Math.max(base, sakuraBridgeY);
   }
 
   // Pachai Meadow Halt platform (near 35.5, 16.2)
@@ -1634,6 +1649,7 @@ export function isWaterAt(x: number, z: number): boolean {
   if (isInsideGrandPrixIsland(x, z, 0.8)) return false;
   if (isInsideWildlifeIsland(x, z, 0.4) || isOnWildlifeArrivalPier(x, z)) return false;
   if (isOnVoxelSkyLiftPier(x, z, 0.4)) return false;
+  if (isOnSakuraChannelBridge(x, z, 0.5)) return false;
   return groundHeightAt(x, z) < WATER_LEVEL - 0.16;
 }
 
@@ -1642,6 +1658,7 @@ export function isWaterAt(x: number, z: number): boolean {
  * (excluding wooden piers/docks).
  */
 export function isSwimmableWaterAt(x: number, z: number): boolean {
+  if (isInSakuraStationChannelWater(x, z)) return true;
   return isWaterAt(x, z);
 }
 

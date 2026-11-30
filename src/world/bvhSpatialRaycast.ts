@@ -109,7 +109,8 @@ export class BvhWorldRaycaster {
   public raycastCameraClearance(
     focusPoint: THREE.Vector3,
     desiredCameraPos: THREE.Vector3,
-    wallPadding = 0.45
+    wallPadding = 0.45,
+    out?: THREE.Vector3
   ): THREE.Vector3 | null {
     if (this.meshes.length === 0) return null;
     this._dir.subVectors(desiredCameraPos, focusPoint);
@@ -125,7 +126,8 @@ export class BvhWorldRaycaster {
     if (this._hits.length === 0) return null;
 
     const safeDist = Math.max(0.35, this._hits[0].distance - wallPadding);
-    return focusPoint.clone().addScaledVector(this._dir, safeDist);
+    const target = out ?? new THREE.Vector3();
+    return target.copy(focusPoint).addScaledVector(this._dir, safeDist);
   }
 
   public dispose(): void {

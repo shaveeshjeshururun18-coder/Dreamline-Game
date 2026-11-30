@@ -212,8 +212,10 @@ test('Vaanam Voxel Sky Isles supports sky floor, voxel placement, removal, prese
   assert.equal(findActiveVoxelJumpPad(pad0.x, pad0.y, pad0.z)?.id, pad0.id);
 });
 
-test('Creator Studio sanitizes arbitrary blueprint payloads and ships 4 starter blueprints', () => {
-  assert.equal(STARTER_BLUEPRINTS.length, 4);
+test('Creator Studio sanitizes arbitrary blueprint payloads and ships 7 starter blueprints (4 landmarks + 3 living vehicles)', () => {
+  assert.equal(STARTER_BLUEPRINTS.length, 7);
+  assert.ok(STARTER_BLUEPRINTS.some((b) => b.id === 'creator_turbo_roadster'));
+  assert.ok(STARTER_BLUEPRINTS.some((b) => b.id === 'creator_harbour_speedboat'));
   const bp = sanitizeCreatorBlueprint(
     {
       name: 'Sky Arch',

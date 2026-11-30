@@ -219,7 +219,8 @@ export type InteractableKind =
   | 'classic_park_train_ride'
   | 'classic_park_bell'
   | 'creator_workshop'
-  | 'voxel_sky_lift';
+  | 'voxel_sky_lift'
+  | 'sakura_tunnel_portal';
 
 export interface InteractableItem {
   id: string;

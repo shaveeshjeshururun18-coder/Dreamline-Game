@@ -315,7 +315,7 @@ export const HeroArmoryModal: React.FC<HeroArmoryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-md md:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 p-3 md:p-5"
       data-testid="hero-armory-modal"
     >
       <div className="flex h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-slate-700/80 bg-[#0b101b] text-slate-100 shadow-2xl">

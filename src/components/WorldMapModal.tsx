@@ -579,7 +579,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
       aria-modal="true"
       aria-label="Dreamline World Atlas and Live GPS Navigation"
       data-testid="world-map-modal"
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#060A12]/82 backdrop-blur-sm p-2.5 sm:p-4 lg:p-6"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#060A12]/90 p-2.5 sm:p-4 lg:p-6"
     >
       <div className="w-full max-w-[1380px] h-[90vh] max-h-[860px] flex flex-col rounded-2xl bg-[#0E1522] border border-white/10 text-[#F1F5F9] shadow-2xl overflow-hidden">
         {/* Clean 3-Zone Top Bar */}
@@ -1158,7 +1158,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
 
             {/* TOP-LEFT OVERLAY: Region Quick-Focus Strip */}
             <div className="absolute top-3 left-3 right-16 flex flex-wrap items-center gap-1.5 pointer-events-none">
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0B111C]/84 backdrop-blur-md border border-white/12 shadow-lg pointer-events-auto">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#0B111C]/95 border border-white/12 shadow-lg pointer-events-auto">
                 {ATLAS_REGION_PRESETS.map((preset) => {
                   const isActive = activePreset === preset.id;
                   return (
@@ -1184,13 +1184,13 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
             <div className="absolute top-3 right-3 flex flex-col items-end gap-2 pointer-events-none">
               <div
                 aria-hidden="true"
-                className="w-10 h-10 rounded-full bg-[#0B111C]/84 backdrop-blur-md border border-white/15 flex flex-col items-center justify-center shadow-lg"
+                className="w-10 h-10 rounded-full bg-[#0B111C]/95 border border-white/15 flex flex-col items-center justify-center shadow-lg"
               >
                 <span className="text-[10px] font-bold text-amber-300 leading-none">N</span>
                 <Compass className="w-4 h-4 text-slate-300 mt-0.5" />
               </div>
 
-              <div className="flex flex-col gap-1 p-1 rounded-xl bg-[#0B111C]/84 backdrop-blur-md border border-white/12 shadow-lg pointer-events-auto">
+              <div className="flex flex-col gap-1 p-1 rounded-xl bg-[#0B111C]/95 border border-white/12 shadow-lg pointer-events-auto">
                 <button
                   type="button"
                   title="Toggle Transit & Cave Layers"
@@ -1229,7 +1229,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
 
             {/* BOTTOM-LEFT OVERLAY: Metric Scale Bar, Live Coords & Compact Legend */}
             <div className="absolute bottom-3 left-3 flex flex-wrap items-end gap-2 pointer-events-none">
-              <div className="px-3 py-2 rounded-xl bg-[#0B111C]/84 backdrop-blur-md border border-white/12 shadow-lg flex items-center gap-3.5 text-[11px] text-slate-200">
+              <div className="px-3 py-2 rounded-xl bg-[#0B111C]/95 border border-white/12 shadow-lg flex items-center gap-3.5 text-[11px] text-slate-200">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between gap-2 text-[10px] text-slate-300 tabular-nums leading-none">
                     <span>0</span>
@@ -1262,7 +1262,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
             </div>
 
             {/* BOTTOM-RIGHT OVERLAY: Crisp Zoom & Center Controls */}
-            <div className="absolute bottom-3 right-3 flex flex-col gap-1.5 p-1 rounded-xl bg-[#0B111C]/86 backdrop-blur-md border border-white/12 shadow-lg">
+            <div className="absolute bottom-3 right-3 flex flex-col gap-1.5 p-1 rounded-xl bg-[#0B111C]/95 border border-white/12 shadow-lg">
               <button
                 type="button"
                 aria-label="Zoom In"

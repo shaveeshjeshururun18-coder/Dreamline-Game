@@ -26,6 +26,10 @@ import {
   getDominantOceanThemeAt,
   type OceanThemeId,
 } from '../game/gerstnerOcean';
+import {
+  MAX_WAKE_STAMPS,
+  OceanWakeField,
+} from '../game/oceanWakeField';
 import type { CampingState, InteractableItem, WeatherType } from '../game/types';
 import type { ProceduralTextureSet } from './textures';
 
@@ -37,6 +41,16 @@ export interface RegionsWorldSystem {
   setOceanTheme: (themeId: OceanThemeId) => void;
   setMultiOceanMode: (enabled: boolean) => void;
   getOceanTheme: () => OceanThemeId;
+  emitWatercraftWake: (
+    craftId: string,
+    x: number,
+    z: number,
+    heading: number,
+    speedMps: number,
+    hullRadius?: number,
+    dt?: number
+  ) => boolean;
+  getWakeField: () => OceanWakeField;
   update: (
     time: number,
     dt: number,
@@ -119,6 +133,17 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
   let multiOceanMode = true;
   const initOceanParams = computeOceanWeatherParams('clear', activeOceanTheme);
 
+  // Bounded zero-GC Kelvin boat & watercraft wake disturbance field (16 ring-buffered stamps)
+  const wakeField = new OceanWakeField();
+  const wakePosUniforms: THREE.Vector4[] = Array.from(
+    { length: MAX_WAKE_STAMPS },
+    () => new THREE.Vector4(0, 0, 0, 1)
+  );
+  const wakeMetaUniforms: THREE.Vector4[] = Array.from(
+    { length: MAX_WAKE_STAMPS },
+    () => new THREE.Vector4(5.5, 0, 1, 0)
+  );
+
   const oceanUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0.5, 0.4, -0.5) },
@@ -154,6 +179,8 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     uPacificShallow: { value: new THREE.Color(...OCEAN_THEMES.pacific.shallowColor) },
     uPacificSSS: { value: new THREE.Color(...OCEAN_THEMES.pacific.sssTint) },
     uPacificSand: { value: new THREE.Color(...OCEAN_THEMES.pacific.sandColor) },
+    uWakePos: { value: wakePosUniforms },
+    uWakeMeta: { value: wakeMetaUniforms },
   };
 
   const applyOceanThemeUniforms = (themeId: OceanThemeId) => {
@@ -189,11 +216,14 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       uniform float uWorldSize;
       uniform float uWaterLevel;
       uniform float uMultiOceanBlend;
+      uniform vec4 uWakePos[16];
+      uniform vec4 uWakeMeta[16];
 
       varying vec3 vWorldPos;
       varying vec3 vNormal;
       varying float vJacobian;
       varying float vWaveHeight;
+      varying float vWakeFoam;
 
       const float PI = 3.14159265359;
       const float G = 9.81;
@@ -290,6 +320,40 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         float swashSurge = 0.20 * uAmplitude * sin(uTime * 1.45 - worldBase.z * 0.08);
         displaced.y += swashSurge * exp(-abs(waterDepth) * 0.65) * dryLandFade;
 
+        // Real-time Kelvin V-wake wave displacement & froth from moving boats, Jet Skis & swimmers
+        float wakeHeight = 0.0;
+        float wakeFoam = 0.0;
+        for (int w = 0; w < 16; w++) {
+          vec4 wm = uWakeMeta[w];
+          if (wm.w < 0.5 || wm.y <= 0.001) continue;
+          vec4 wp = uWakePos[w];
+          float age = wm.x;
+          float strength = wm.y;
+          float radius = wm.z;
+          float lifeT = clamp(age / 5.5, 0.0, 1.0);
+          float decay = (1.0 - lifeT) * (1.0 - lifeT);
+          vec2 dXZ = worldBase.xz - wp.xy;
+          float distW = length(dXZ);
+          float expandR = radius + age * 4.4;
+          if (distW > expandR + 5.5) continue;
+
+          float along = dot(dXZ, wp.zw);
+          float lateral = abs(-dXZ.x * wp.w + dXZ.y * wp.z);
+          float ringDelta = distW - expandR;
+          float ringEnv = exp(-(ringDelta * ringDelta) / (2.4 + age * 1.1));
+          float vArm = along <= 1.2
+            ? 1.0 + 0.55 * exp(-pow(lateral - abs(along) * 0.36, 2.0) * 0.25)
+            : 0.45;
+          float ampW = 0.26 * strength * decay * vArm * dryLandFade;
+          wakeHeight += sin(ringDelta * 2.15) * ringEnv * ampW;
+          float slopeGrad = cos(ringDelta * 2.15) * 2.15 * ringEnv * ampW / max(distW, 0.4);
+          dPdx.y += slopeGrad * dXZ.x;
+          dPdz.y += slopeGrad * dXZ.y;
+          float propWash = exp(-distW * 0.32) * (1.0 - min(1.0, age * 0.45));
+          wakeFoam += (ringEnv * 0.55 + propWash * 0.72) * strength * decay * dryLandFade;
+        }
+        displaced.y += clamp(wakeHeight, -0.45, 0.45);
+
         vec3 norm = normalize(cross(dPdz, dPdx));
         float jacobian = dPdx.x * dPdz.z - dPdx.z * dPdz.x;
 
@@ -297,6 +361,7 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         vNormal = norm;
         vJacobian = jacobian;
         vWaveHeight = displaced.y - uWaterLevel;
+        vWakeFoam = clamp(wakeFoam, 0.0, 1.0);
 
         gl_Position = projectionMatrix * viewMatrix * vec4(displaced, 1.0);
       }
@@ -337,6 +402,7 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
       varying vec3 vNormal;
       varying float vJacobian;
       varying float vWaveHeight;
+      varying float vWakeFoam;
 
       vec3 sampleOceanBasinWeights(vec2 xz) {
         float meanderX = sin(xz.y * 0.0085) * 32.0 + cos(xz.y * 0.019) * 14.0;
@@ -545,7 +611,10 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
         float maxW = max(basinW.x, max(basinW.y, basinW.z));
         float convergenceLine = smoothstep(0.68, 0.44, maxW) * uMultiOceanBlend * smoothstep(0.35, 0.82, bubblePattern) * 0.34;
 
-        float totalFoam = clamp(crestFoam + trailFoam + swashEdge * 0.72 + convergenceLine, 0.0, 0.92) * detailFade;
+        // Real-time Kelvin V-wake & prop-wash foam modulated by crisp bubble texture
+        float wakeBubbleFoam = vWakeFoam * (0.58 + 0.42 * bubblePattern);
+
+        float totalFoam = clamp(crestFoam + trailFoam + swashEdge * 0.72 + convergenceLine + wakeBubbleFoam * 0.92, 0.0, 0.96) * detailFade;
         vec3 foamAlbedo = mix(vec3(0.82, 0.76, 0.72), vec3(0.95, 0.98, 1.0), sunElev) * lightScale;
         foamAlbedo *= (0.45 + 0.55 * max(NoL, 0.25));
         surfaceColor = mix(surfaceColor, foamAlbedo, totalFoam);
@@ -1650,6 +1719,10 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     oceanUniforms.uSSSIntensity.value = oceanParams.sssIntensity;
     oceanUniforms.uFoamIntensity.value = oceanParams.foamIntensity;
 
+    // Step bounded Kelvin boat-wake disturbance field & sync zero-GC uniforms to ocean shader
+    wakeField.step(dt);
+    wakeField.syncUniformVectors(wakePosUniforms, wakeMetaUniforms);
+
     lhBeamPivot.rotation.y = time * 0.55;
     beamMat.opacity = 0.08 + lanternStrength * 0.36;
     warmWinMat.emissiveIntensity = 0.25 + lanternStrength * 1.4;
@@ -1758,8 +1831,12 @@ export function buildRegionsWorld(textures: ProceduralTextureSet): RegionsWorldS
     setOceanTheme: applyOceanThemeUniforms,
     setMultiOceanMode,
     getOceanTheme: () => activeOceanTheme,
+    emitWatercraftWake: (craftId, x, z, heading, speedMps, hullRadius = 2.8, dt = 0.016) =>
+      wakeField.emitCraftWake(craftId, x, z, heading, speedMps, hullRadius, dt),
+    getWakeField: () => wakeField,
     update,
     dispose: () => {
+      wakeField.clear();
       heightDataTexture.dispose();
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {

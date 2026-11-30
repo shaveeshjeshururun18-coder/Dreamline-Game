@@ -3629,9 +3629,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <>
                   {/* Station Train Status Banner when near a Railway Platform */}
                   {hud.activeVehicle === 'none' && nearbyStation && (
-                    <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 px-3.5 py-1.5 rounded-md bg-[#181327]/86 border border-[#F4C29F]/28 text-[11px] sm:text-xs text-[#F5EBE3]">
+                    <div className="fixed bottom-32 left-1/2 -translate-x-1/2 w-max max-w-[calc(100vw-24px)] sm:static sm:translate-x-0 sm:w-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 px-3 py-1.5 rounded-md bg-[#181327]/90 border border-[#F4C29F]/28 text-[11px] sm:text-xs text-[#F5EBE3] shadow-lg">
                       <span className="inline-flex items-center gap-1.5 font-medium text-[#FCE2C8]">
-                        <TrainFront className="w-3.5 h-3.5 text-[#F4BE98]" />
+                        <TrainFront className="w-3.5 h-3.5 text-[#F4BE98] shrink-0" />
                         {hud.train.trainNumber} · {hud.train.trainName}
                       </span>
                       <span aria-hidden="true">·</span>

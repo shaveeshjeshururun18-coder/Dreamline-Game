@@ -915,17 +915,17 @@ export function createWorldArchitecture(
   addBench(-3.6, 0.85, 15.45, Math.PI, 'bench_sakura_1', 'Sit on Platform Bench', 'sakuragawa_station');
   addBench(2.4, 0.85, 15.45, Math.PI, 'bench_sakura_2', 'Sit on Platform Bench', 'sakuragawa_station');
 
-  // Overhead Railway Footbridge (just east of Sakuragawa platform — iconic silhouette from reference image 5!)
+  // Overhead Railway & Sakura Canal Footbridge (just east of Sakuragawa platform — spans BOTH Sakura Canal & Railway Track!)
   const fbX = 14.5;
   addBox(mainStationGroup, 2.2, 5.4, 1.4, steelMat, fbX, 2.7, 15.2);
-  addBox(mainStationGroup, 2.2, 5.4, 1.4, steelMat, fbX, 2.7, 4.0);
-  addBox(mainStationGroup, 2.1, 0.32, 12.6, steelMat, fbX, 5.35, 9.6);
-  addBox(mainStationGroup, 0.14, 1.15, 12.4, canopyMetalMat, fbX - 0.98, 6.05, 9.6);
-  addBox(mainStationGroup, 0.14, 1.15, 12.4, canopyMetalMat, fbX + 0.98, 6.05, 9.6);
-  addBox(mainStationGroup, 2.35, 0.18, 12.8, canopyMetalMat, fbX, 7.65, 9.6);
+  addBox(mainStationGroup, 2.2, 5.4, 1.4, steelMat, fbX, 2.7, 1.8);
+  addBox(mainStationGroup, 2.1, 0.32, 14.8, steelMat, fbX, 5.35, 8.5);
+  addBox(mainStationGroup, 0.14, 1.15, 14.6, canopyMetalMat, fbX - 0.98, 6.05, 8.5);
+  addBox(mainStationGroup, 0.14, 1.15, 14.6, canopyMetalMat, fbX + 0.98, 6.05, 8.5);
+  addBox(mainStationGroup, 2.35, 0.18, 15.0, canopyMetalMat, fbX, 7.65, 8.5);
   colliders.push(
     { id: 'fb_pier_s', minX: fbX - 1.15, maxX: fbX + 1.15, minZ: 14.4, maxZ: 16.0 },
-    { id: 'fb_pier_n', minX: fbX - 1.15, maxX: fbX + 1.15, minZ: 3.2, maxZ: 4.8 }
+    { id: 'fb_pier_n', minX: fbX - 1.15, maxX: fbX + 1.15, minZ: 1.0, maxZ: 2.6 }
   );
 
   // Warm Street Lamps around Sakuragawa Plaza, Station Steps, Crossing & Paths
@@ -1703,7 +1703,6 @@ export function createWorldArchitecture(
 
   addFenceSegment(-18, 17.5, -9, 17.5);
   addFenceSegment(9, 17.5, 22, 17.5);
-  addFenceSegment(-18, 3.2, 12, 3.2);
   addFenceSegment(16, 17.5, 30, 12.5);
 
   scene.add(group);
