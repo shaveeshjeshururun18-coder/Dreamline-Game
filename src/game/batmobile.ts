@@ -1,4 +1,10 @@
-import { groundHeightAt, isWaterAt, WORLD_PLAYABLE_RADIUS } from './terrain';
+import {
+  groundHeightAt,
+  isWaterAt,
+  walkableHeightWithFloor,
+  WORLD_PLAYABLE_RADIUS,
+} from './terrain';
+import { isOnElevatedAdventureBridge } from './adventureSkyBridge';
 import {
   clampVaultPosition,
   isEnteringHouseSecretTunnelFromSurface,
@@ -185,14 +191,15 @@ export function stepBatmobileState(
       enteredVault = true;
       nextY = vaultFloorYAt(nextX, nextZ);
     } else {
-      // Keep cleanly within world boundary and out of deep water
+      // Keep cleanly within world boundary and out of deep water (while riding freely across Grand Sky Adventure Bridge!)
       const worldR = Math.hypot(nextX, nextZ);
-      if (worldR > WORLD_PLAYABLE_RADIUS - 12 || isWaterAt(nextX, nextZ)) {
+      const onSkyBridge = isOnElevatedAdventureBridge(nextX, nextZ, prev.y);
+      if (worldR > WORLD_PLAYABLE_RADIUS - 12 || (isWaterAt(nextX, nextZ) && !onSkyBridge)) {
         nextX = prev.x;
         nextZ = prev.z;
         speed *= -0.25;
       }
-      nextY = Math.max(0, groundHeightAt(nextX, nextZ));
+      nextY = Math.max(0, walkableHeightWithFloor(nextX, nextZ, prev.y + 0.8));
     }
   }
   const wheelSpin = prev.wheelSpin + (speed / 0.56) * safeDt;

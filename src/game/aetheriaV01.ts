@@ -9,7 +9,8 @@ export type AetheriaMode =
   | 'ground'
   | 'transforming_to_flight'
   | 'flight'
-  | 'transforming_to_ground';
+  | 'transforming_to_ground'
+  | 'submarine';
 
 export type AetheriaFinishId = 'aether' | 'obsidian' | 'sapphire' | 'crimson';
 
@@ -94,6 +95,9 @@ export const AETHERIA_COLOR_CHANGE_INTERVAL_SEC = 600;
 /** Crisp 1.6-second dramatic chameleon colour morph right at each 10-minute mark */
 export const AETHERIA_COLOR_SHIFT_DURATION_SEC = 1.6;
 
+/** Quick speed presets (km/h) for AETHERIA V-01 top-speed selector */
+export const AETHERIA_SPEED_PRESETS_KMH = [260, 600, 1200, 2500] as const;
+
 export const AETHERIA_V01_SPAWN = {
   x: -36.5,
   z: 36.2,
@@ -135,6 +139,12 @@ export interface AetheriaV01State {
   colorCyclePhase: number; // smoothly wraps across colorCycleSequence.length
   colorCycleSequence: AetheriaFinishId[];
   colorCycleSpeed: number; // stops per second (1/600 = drastically shifts colour once every 10 minutes)
+  onWater: boolean;
+  submerged: boolean;
+  depthM: number;
+  waterWakeIntensity: number;
+  topSpeedKmh: number;
+  unlimitedSpeed: boolean;
   inVault: boolean;
 }
 
@@ -198,7 +208,65 @@ export function createInitialAetheriaV01State(): AetheriaV01State {
     colorCyclePhase: 0,
     colorCycleSequence: [...AETHERIA_RGB_CYCLE_SEQUENCE],
     colorCycleSpeed: 1 / AETHERIA_COLOR_CHANGE_INTERVAL_SEC,
+    onWater: false,
+    submerged: false,
+    depthM: 0,
+    waterWakeIntensity: 0,
+    topSpeedKmh: 320,
+    unlimitedSpeed: false,
     inVault: false,
+  };
+}
+
+/**
+ * Sets a player-defined top speed (in km/h) for AETHERIA V-01 with NO upper cap (minimum 60 km/h).
+ */
+export function setAetheriaTopSpeedState(
+  state: AetheriaV01State,
+  topSpeedKmh: number
+): { topSpeedKmh: number; unlimitedSpeed: boolean; message: string } {
+  const safeKmh = Number.isFinite(topSpeedKmh) ? Math.max(60, Math.round(topSpeedKmh)) : 320;
+  state.topSpeedKmh = safeKmh;
+  state.unlimitedSpeed = false;
+  return {
+    topSpeedKmh: safeKmh,
+    unlimitedSpeed: false,
+    message: `AETHERIA V-01 · Top Speed set to ${safeKmh.toLocaleString()} km/h`,
+  };
+}
+
+/**
+ * Steps AETHERIA V-01 top speed up or down by deltaKmh (minimum 60 km/h, NO upper cap).
+ */
+export function adjustAetheriaTopSpeedState(
+  state: AetheriaV01State,
+  deltaKmh: number
+): { topSpeedKmh: number; unlimitedSpeed: boolean; message: string } {
+  const base = state.topSpeedKmh || 320;
+  const nextKmh = Math.max(60, Math.round(base + deltaKmh));
+  state.topSpeedKmh = nextKmh;
+  state.unlimitedSpeed = false;
+  return {
+    topSpeedKmh: nextKmh,
+    unlimitedSpeed: false,
+    message: `AETHERIA V-01 · Top Speed ${deltaKmh >= 0 ? 'increased' : 'set'} to ${nextKmh.toLocaleString()} km/h`,
+  };
+}
+
+/**
+ * Toggles Unlimited Speed mode on AETHERIA V-01 (removes the top-speed limiter across Land, Water & Air).
+ */
+export function toggleAetheriaUnlimitedSpeedState(
+  state: AetheriaV01State,
+  forceUnlimited?: boolean
+): { unlimitedSpeed: boolean; message: string } {
+  const next = typeof forceUnlimited === 'boolean' ? forceUnlimited : !state.unlimitedSpeed;
+  state.unlimitedSpeed = next;
+  return {
+    unlimitedSpeed: next,
+    message: next
+      ? 'AETHERIA V-01 · UNLIMITED SPEED ENGAGED (No Top Speed Limit across Land, Water & Sky!)'
+      : `AETHERIA V-01 · Top Speed Limiter set to ${state.topSpeedKmh.toLocaleString()} km/h`,
   };
 }
 
@@ -314,7 +382,11 @@ export function toggleAetheriaFlightModeState(
   state: AetheriaV01State,
   blockFlight = false
 ): { changed: boolean; message: string } {
-  if (state.mode === 'ground' || state.mode === 'transforming_to_ground') {
+  if (
+    state.mode === 'ground' ||
+    state.mode === 'transforming_to_ground' ||
+    state.mode === 'submarine'
+  ) {
     if (blockFlight) {
       return {
         changed: false,
@@ -323,6 +395,12 @@ export function toggleAetheriaFlightModeState(
     }
     state.powerOn = true;
     state.doorsOpen = false;
+    if (state.mode === 'submarine') {
+      // Rapidly breach the ocean surface before igniting VTOL thrusters!
+      state.y = Math.max(state.y, WATER_LEVEL + 0.35);
+      state.submerged = false;
+      state.depthM = 0;
+    }
     state.mode = 'transforming_to_flight';
     return {
       changed: true,
@@ -333,6 +411,53 @@ export function toggleAetheriaFlightModeState(
   return {
     changed: true,
     message: 'AETHERIA V-01 · Reconfiguring for Ground Hyperdrive Mode',
+  };
+}
+
+/**
+ * Engages or surfaces AETHERIA V-01 Submarine Underwater Dive Mode!
+ * Works over any deep ocean or lake water; surfaces cleanly back to Amphibious Hydro-Skim.
+ */
+export function toggleAetheriaSubmarineModeState(
+  state: AetheriaV01State
+): { changed: boolean; submerged: boolean; message: string } {
+  if (state.mode === 'submarine') {
+    state.mode = 'ground';
+    state.submerged = false;
+    state.depthM = 0;
+    state.y = Math.max(state.y, WATER_LEVEL + 0.24);
+    state.pitch = 0;
+    state.roll = 0;
+    return {
+      changed: true,
+      submerged: false,
+      message: 'AETHERIA V-01 · Surfacing to Amphibious Hydro-Skim Mode!',
+    };
+  }
+
+  const seabed = groundHeightAt(state.x, state.z);
+  const overDeepWater = isWaterAt(state.x, state.z) && seabed < WATER_LEVEL - 0.55;
+  if (!overDeepWater) {
+    return {
+      changed: false,
+      submerged: false,
+      message: 'Drive or fly AETHERIA V-01 over ocean or lake water to engage Submarine Dive!',
+    };
+  }
+
+  state.powerOn = true;
+  state.doorsOpen = false;
+  state.mode = 'submarine';
+  state.submerged = true;
+  state.onWater = true;
+  const startDiveY = Math.max(seabed + 1.25, WATER_LEVEL - 2.6);
+  state.y = Math.min(state.y, startDiveY);
+  state.depthM = Math.max(0.5, WATER_LEVEL - state.y);
+  state.altitudeM = 0;
+  return {
+    changed: true,
+    submerged: true,
+    message: 'AETHERIA V-01 · SUBMARINE DIVE ENGAGED (Space = Surface · Ctrl/C = Dive Deeper)',
   };
 }
 
@@ -425,31 +550,80 @@ export function stepAetheriaV01(
   const brake = occupied && input.brake;
   state.braking = brake || fwd < -0.1;
 
-  // 3. Driving vs VTOL Flight Kinematics
+  // 3. Driving, Amphibious Hydro-Skim Water Transport & VTOL Flight Kinematics
   if (state.mode === 'ground') {
     if (occupied && state.doorsOpen && Math.abs(fwd) > 0.15) {
       // Auto-close dihedral doors smoothly when driver accelerates
       state.doorsOpen = false;
     }
-    const maxForward = boost ? 62 : 44; // ~158-223 km/h in world scale
-    const accel = fwd > 0 ? (boost ? 36 : 26) : fwd < 0 ? 22 : 0;
+
+    // Detect if AETHERIA V-01 is currently gliding over ocean, lake, or river water
+    const surfNow =
+      !inUndergroundRoad && !state.inVault
+        ? walkableHeightWithFloor(state.x, state.z, state.y)
+        : 999;
+    const isOverWater =
+      !inUndergroundRoad &&
+      !state.inVault &&
+      isWaterAt(state.x, state.z) &&
+      surfNow < WATER_LEVEL + 0.08;
+    state.onWater = isOverWater;
+
+    // Player-customizable & Unlimited Top Speed for both Ground Hypercar and Amphibious Hydro-Skim Water Transport
+    const customTopMs = Math.max(16, (state.topSpeedKmh || 320) / 3.6);
+    const waterScale = isOverWater ? 0.88 : 1.0;
+    const maxForward = state.unlimitedSpeed
+      ? Infinity
+      : customTopMs * waterScale * (boost ? 1.25 : 1.0);
+
+    // Scale acceleration smoothly with higher top speeds & unlimited warp thrust
+    const speedScale = state.unlimitedSpeed
+      ? 1 + Math.abs(state.speed) * 0.018
+      : Math.max(1, customTopMs / 62);
+    const baseAccel = isOverWater
+      ? fwd > 0
+        ? boost
+          ? 32
+          : 22
+        : fwd < 0
+          ? 18
+          : 0
+      : fwd > 0
+        ? boost
+          ? 42
+          : 28
+        : fwd < 0
+          ? 24
+          : 0;
+    const accel = baseAccel * (fwd > 0 ? speedScale : 1);
+    const dragRate = isOverWater ? 1.55 : 2.1;
+
     if (brake) {
-      state.speed *= Math.max(0, 1 - safeDt * 5.5);
+      state.speed *= Math.max(0, 1 - safeDt * (isOverWater ? 4.5 : 5.8));
     } else if (fwd !== 0) {
       state.speed += fwd * accel * safeDt;
     } else {
-      state.speed *= Math.max(0, 1 - safeDt * 2.1);
+      state.speed *= Math.max(0, 1 - safeDt * dragRate);
     }
-    state.speed = clamp(state.speed, -16, maxForward);
+    const maxReverse = isOverWater ? -16 : -20;
+    if (state.unlimitedSpeed) {
+      if (state.speed < maxReverse) state.speed = maxReverse;
+    } else {
+      state.speed = clamp(state.speed, maxReverse, maxForward);
+    }
 
-    // Steering response scales cleanly with speed
+    // Steering response scales cleanly on road and engages agile hydro-rudder carving on water
     state.steerAngle += (turn * 0.44 - state.steerAngle) * Math.min(1, safeDt * 8.5);
     if (Math.abs(state.speed) > 0.15) {
+      const turnFactor = isOverWater ? 2.35 : 2.1;
       const turnRate =
         state.steerAngle *
-        Math.min(2.1, Math.abs(state.speed) * 0.16) *
+        Math.min(turnFactor, Math.abs(state.speed) * (isOverWater ? 0.19 : 0.16)) *
         (state.speed >= 0 ? 1 : -1);
       state.heading += turnRate * safeDt;
+    } else if (isOverWater && Math.abs(turn) > 0.05) {
+      // Twin hydro-jet thrusters allow smooth in-place pivot steering on water!
+      state.heading += turn * 0.95 * safeDt;
     }
 
     const nextX = state.x + Math.sin(state.heading) * state.speed * safeDt;
@@ -477,22 +651,136 @@ export function stepAetheriaV01(
       exitedToSurface = vaultStep.exitedToSurface;
     }
 
-    const floorY = getFloorY(state.x, state.z, state.y);
-    state.y += (floorY - state.y) * Math.min(1, safeDt * 14);
-    state.altitudeM = Math.max(0, state.y - floorY);
+    // Re-evaluate water state at the new position for instant beach-to-ocean transition
+    const nextSurf =
+      !inUndergroundRoad && !state.inVault
+        ? walkableHeightWithFloor(state.x, state.z, state.y)
+        : 999;
+    const nextOverWater =
+      !inUndergroundRoad &&
+      !state.inVault &&
+      isWaterAt(state.x, state.z) &&
+      nextSurf < WATER_LEVEL + 0.08;
+    state.onWater = nextOverWater;
 
-    // Suspension squat & cornering roll
-    state.pitch += (-fwd * 0.028 - state.pitch) * Math.min(1, safeDt * 6.5);
-    state.roll +=
-      (turn * Math.min(0.06, Math.abs(state.speed) * 0.0022) - state.roll) *
-      Math.min(1, safeDt * 6.5);
-    state.wheelSpin += state.speed * safeDt * 2.65;
-    state.propulsionPower = clamp(0.14 + Math.abs(state.speed) / maxForward, 0.12, 1.0);
+    const floorY = getFloorY(state.x, state.z, state.y);
+    if (nextOverWater) {
+      // Buoyant hydro-skim wave ride slightly lifted on turquoise water-repulsor cushion
+      const waveHeave = Math.sin(state.hoverPhase * 1.45) * 0.075;
+      const targetWaterY = WATER_LEVEL + 0.24 + waveHeave;
+      state.y += (targetWaterY - state.y) * Math.min(1, safeDt * 10);
+      state.altitudeM = 0;
+
+      // Hydro-planing bow lift + sporty marine carving bank roll
+      const planingPitch =
+        -Math.min(0.085, Math.max(0, state.speed) * 0.0024) +
+        Math.cos(state.hoverPhase * 1.15) * 0.014;
+      const marineRoll = turn * Math.min(0.11, Math.abs(state.speed) * 0.0034);
+      state.pitch += (planingPitch - state.pitch) * Math.min(1, safeDt * 5.5);
+      state.roll += (marineRoll - state.roll) * Math.min(1, safeDt * 5.5);
+      state.waterWakeIntensity = clamp(0.28 + Math.abs(state.speed) / 36, 0.22, 1.0);
+    } else {
+      state.y += (floorY - state.y) * Math.min(1, safeDt * 14);
+      state.altitudeM = Math.max(0, state.y - floorY);
+
+      // Suspension squat & cornering roll on land
+      state.pitch += (-fwd * 0.028 - state.pitch) * Math.min(1, safeDt * 6.5);
+      state.roll +=
+        (turn * Math.min(0.06, Math.abs(state.speed) * 0.0022) - state.roll) *
+        Math.min(1, safeDt * 6.5);
+      state.waterWakeIntensity = 0;
+    }
+
+    state.submerged = false;
+    state.depthM = 0;
+    state.wheelSpin += state.speed * safeDt * (nextOverWater ? 1.4 : 2.65);
+    const powerDenom = Number.isFinite(maxForward) ? Math.max(36, maxForward) : 120;
+    state.propulsionPower = clamp(0.14 + Math.abs(state.speed) / powerDenom, 0.12, 1.0);
+  } else if (state.mode === 'submarine') {
+    // 4th Mode: Deep-Sea Hydrodynamic Submarine Dive!
+    state.doorsOpen = false;
+    state.flightMorph = Math.max(0, state.flightMorph - safeDt * 1.4);
+    state.onWater = true;
+    state.submerged = true;
+
+    const customTopMs = Math.max(14, (state.topSpeedKmh || 320) / 3.6);
+    const maxSubSpeed = state.unlimitedSpeed
+      ? Infinity
+      : Math.max(22, customTopMs * 0.65 * (boost ? 1.25 : 1.0));
+
+    if (brake) {
+      state.speed *= Math.max(0, 1 - safeDt * 4.8);
+    } else if (state.unlimitedSpeed && fwd > 0) {
+      const subAccel = (boost ? 48 : 28) + Math.abs(state.speed) * (boost ? 0.34 : 0.18);
+      state.speed += fwd * subAccel * safeDt;
+    } else if (fwd !== 0) {
+      const targetSpeed = fwd > 0 ? maxSubSpeed * fwd : -14 * Math.abs(fwd);
+      state.speed += (targetSpeed - state.speed) * Math.min(1, safeDt * 2.4);
+    } else {
+      state.speed *= Math.max(0, 1 - safeDt * 1.85);
+    }
+
+    state.steerAngle += (turn * 0.48 - state.steerAngle) * Math.min(1, safeDt * 7.5);
+    state.heading += turn * (Math.abs(state.speed) > 0.6 ? 1.65 : 1.05) * safeDt;
+
+    // Combine Look-to-Dive camera pitch + Space (ascend) / Ctrl-C (descend)
+    const lookRes = computeLookToFlyVerticalRate(input.lookPitchRad, fwd > 0 ? fwd : 0, {
+      maxClimbRate: boost ? 14 : 9.5,
+      maxDiveRate: boost ? 14 : 9.5,
+    });
+    let vertSpeed = lookRes.verticalRate * 0.72;
+    if (input.ascend) vertSpeed = Math.max(vertSpeed, boost ? 14 : 9.5);
+    if (input.descend) vertSpeed = Math.min(vertSpeed, -(boost ? 14 : 9.5));
+
+    const nextX = clamp(state.x + Math.sin(state.heading) * state.speed * safeDt, -920, 920);
+    const nextZ = clamp(state.z + Math.cos(state.heading) * state.speed * safeDt, -920, 920);
+    state.x = nextX;
+    state.z = nextZ;
+
+    const seabed = groundHeightAt(state.x, state.z);
+    if (seabed >= WATER_LEVEL - 0.35) {
+      // Seamlessly emerge onto beach/land as Ground Hypercar!
+      state.mode = 'ground';
+      state.submerged = false;
+      state.onWater = false;
+      state.depthM = 0;
+      state.y = Math.max(seabed, WATER_LEVEL + 0.15);
+      state.pitch = 0;
+      state.roll = 0;
+    } else {
+      const minSubY = seabed + 1.15;
+      const maxSubY = WATER_LEVEL - 0.45;
+      const clampedMin = Math.min(minSubY, maxSubY);
+      state.y = clamp(state.y + vertSpeed * safeDt, clampedMin, maxSubY);
+      state.depthM = Math.max(0.4, WATER_LEVEL - state.y);
+      state.altitudeM = 0;
+
+      const targetPitch = clamp(-vertSpeed * 0.032, -0.36, 0.36);
+      const targetRoll = -turn * Math.min(0.24, 0.08 + Math.abs(state.speed) * 0.004);
+      state.pitch += (targetPitch - state.pitch) * Math.min(1, safeDt * 5.2);
+      state.roll += (targetRoll - state.roll) * Math.min(1, safeDt * 5.2);
+      state.waterWakeIntensity = clamp(0.35 + Math.abs(state.speed) / 28, 0.3, 1.0);
+      state.propulsionPower = clamp(0.3 + Math.abs(state.speed) / 48, 0.25, 1.0);
+    }
   } else if (state.mode === 'flight') {
-    const maxCruise = boost ? 92 : 64; // thrilling 230-330+ km/h VTOL sky cruise
-    const targetSpeed = fwd > 0 ? maxCruise : fwd < 0 ? -18 : 0;
-    if (fwd !== 0) {
-      state.speed += (targetSpeed - state.speed) * Math.min(1, safeDt * 1.85);
+    state.onWater = false;
+    state.submerged = false;
+    state.depthM = 0;
+    state.waterWakeIntensity = 0;
+    const customTopMs = Math.max(24, (state.topSpeedKmh || 320) / 3.6);
+    const maxCruise = state.unlimitedSpeed
+      ? Infinity
+      : Math.max(boost ? 92 : 64, customTopMs * (boost ? 1.25 : 1.0));
+
+    if (brake) {
+      state.speed *= Math.max(0, 1 - safeDt * 4.2);
+    } else if (state.unlimitedSpeed && fwd > 0) {
+      const flightAccel = (boost ? 76 : 46) + Math.abs(state.speed) * (boost ? 0.52 : 0.30);
+      state.speed += fwd * flightAccel * safeDt;
+    } else if (fwd !== 0) {
+      const targetSpeed = fwd > 0 ? maxCruise : -20;
+      const blend = Math.min(1, safeDt * (boost ? 2.4 : 1.95));
+      state.speed += (targetSpeed - state.speed) * blend;
     } else {
       state.speed *= Math.max(0, 1 - safeDt * 1.35);
     }
@@ -531,8 +819,9 @@ export function stepAetheriaV01(
     const targetPitch = clamp(fwd * 0.075 - vertSpeed * 0.012, -0.42, 0.42);
     state.roll += (targetRoll - state.roll) * Math.min(1, safeDt * 4.8);
     state.pitch += (targetPitch - state.pitch) * Math.min(1, safeDt * 4.8);
+    const cruiseDenom = Number.isFinite(maxCruise) ? Math.max(64, maxCruise) : 140;
     state.propulsionPower = clamp(
-      0.42 + Math.abs(state.speed) / maxCruise * 0.45 + Math.abs(vertSpeed) / 30 * 0.25,
+      0.42 + (Math.abs(state.speed) / cruiseDenom) * 0.45 + (Math.abs(vertSpeed) / 30) * 0.25,
       0.38,
       1.0
     );

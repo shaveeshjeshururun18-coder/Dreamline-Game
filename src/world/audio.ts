@@ -292,46 +292,55 @@ export class DreamlineAudio {
     if (!this.unlocked || !this.ctx || this.paused || this.muted) return;
     const now = this.ctx.currentTime;
 
+    const finite = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+
     // 1. Wind & rain & lake/ocean/waterfall spatial ambience
     const profile = getWeatherProfile(params.weather);
-    this.windGain?.gain.setTargetAtTime(profile.windAudioGain, now, 0.35);
-    this.rainGain?.gain.setTargetAtTime(profile.rainAudioGain, now, 0.35);
+    this.windGain?.gain.setTargetAtTime(finite(profile.windAudioGain), now, 0.35);
+    this.rainGain?.gain.setTargetAtTime(finite(profile.rainAudioGain), now, 0.35);
 
-    const lakeProximity = Math.max(0, 1 - params.distToLake / 44);
-    const oceanProximity = params.distToOcean !== undefined ? Math.max(0, 1 - params.distToOcean / 56) : 0;
-    const waterfallProximity = params.distToWaterfall !== undefined ? Math.max(0, 1 - params.distToWaterfall / 38) : 0;
-    const boatWash = params.boatSpeed ? Math.min(0.12, Math.abs(params.boatSpeed) * 0.018) : 0;
-    const waterLevel = Math.min(
-      0.52,
-      lakeProximity * 0.13 +
-        oceanProximity * 0.18 +
-        waterfallProximity * 0.22 +
-        boatWash +
-        profile.waterSurgeAudioGain
+    const distToLake = finite(params.distToLake, 999);
+    const distToOcean = params.distToOcean !== undefined ? finite(params.distToOcean, 999) : undefined;
+    const distToWaterfall = params.distToWaterfall !== undefined ? finite(params.distToWaterfall, 999) : undefined;
+    const lakeProximity = Math.max(0, 1 - distToLake / 44);
+    const oceanProximity = distToOcean !== undefined ? Math.max(0, 1 - distToOcean / 56) : 0;
+    const waterfallProximity = distToWaterfall !== undefined ? Math.max(0, 1 - distToWaterfall / 38) : 0;
+    const boatWash = params.boatSpeed && Number.isFinite(params.boatSpeed) ? Math.min(0.12, Math.abs(params.boatSpeed) * 0.018) : 0;
+    const waterLevel = finite(
+      Math.min(
+        0.52,
+        lakeProximity * 0.13 +
+          oceanProximity * 0.18 +
+          waterfallProximity * 0.22 +
+          boatWash +
+          profile.waterSurgeAudioGain
+      )
     );
     this.waterGain?.gain.setTargetAtTime(waterLevel, now, 0.3);
 
     // 1B. Regional Station Platform Ambient Crowd Murmur
     if (params.stationCrowd && this.crowdGain) {
       const sc = params.stationCrowd;
-      this.crowdGain.gain.setTargetAtTime(sc.gain, now, 0.45);
+      this.crowdGain.gain.setTargetAtTime(finite(sc.gain), now, 0.45);
       if (this.crowdFormants.length === 3) {
-        this.crowdFormants[0].frequency.setTargetAtTime(sc.formantLowHz, now, 0.6);
-        this.crowdFormants[1].frequency.setTargetAtTime(sc.formantMidHz, now, 0.6);
-        this.crowdFormants[2].frequency.setTargetAtTime(sc.formantHighHz, now, 0.6);
+        this.crowdFormants[0].frequency.setTargetAtTime(finite(sc.formantLowHz, 320), now, 0.6);
+        this.crowdFormants[1].frequency.setTargetAtTime(finite(sc.formantMidHz, 900), now, 0.6);
+        this.crowdFormants[2].frequency.setTargetAtTime(finite(sc.formantHighHz, 2200), now, 0.6);
       }
-      this.crowdLfoA?.frequency.setTargetAtTime(sc.modulationHz, now, 0.6);
-      this.crowdLfoB?.frequency.setTargetAtTime(sc.modulationHz * 1.47, now, 0.6);
+      this.crowdLfoA?.frequency.setTargetAtTime(finite(sc.modulationHz, 0.25), now, 0.6);
+      this.crowdLfoB?.frequency.setTargetAtTime(finite(sc.modulationHz * 1.47, 0.36), now, 0.6);
     } else if (this.crowdGain) {
       this.crowdGain.gain.setTargetAtTime(0, now, 0.4);
     }
 
     // 2. Spatial train engine hum & rhythmic track clatter
-    const trainProx = params.isOnTrain ? 0.72 : Math.max(0, 1 - params.distToTrain / 78);
-    const speedFactor = Math.min(1, params.trainSpeedKmh / 48);
-    const humVol = trainProx * (0.025 + speedFactor * 0.065);
+    const safeDistToTrain = finite(params.distToTrain, 999);
+    const safeTrainSpeed = finite(params.trainSpeedKmh, 0);
+    const trainProx = params.isOnTrain ? 0.72 : Math.max(0, 1 - safeDistToTrain / 78);
+    const speedFactor = Math.min(1, Math.max(0, safeTrainSpeed / 48));
+    const humVol = finite(trainProx * (0.025 + speedFactor * 0.065));
     this.trainHumGain?.gain.setTargetAtTime(humVol, now, 0.18);
-    this.trainHumOsc?.frequency.setTargetAtTime(52 + speedFactor * 42, now, 0.2);
+    this.trainHumOsc?.frequency.setTargetAtTime(finite(52 + speedFactor * 42, 52), now, 0.2);
 
     if (trainProx > 0.08 && params.trainSpeedKmh > 6) {
       this.clatterTimer -= params.dt;

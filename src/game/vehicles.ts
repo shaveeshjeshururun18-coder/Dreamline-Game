@@ -14,6 +14,8 @@ import {
   registerBusRoadSamplesForTerrain,
 } from './exhibitionComplex';
 
+import { SAKURA_CANAL_BUS_STOP_APPROX } from './japaneseCanalDistrict';
+
 // Moored right beside Kadalkarai Shore Timber Boarding Pier (x: 103.5..123.0, z: 46.2..51.0)
 export const SOVEREIGN_SHORE_BERTH = {
   x: 126.8,
@@ -32,17 +34,24 @@ export interface RoadPoint {
 }
 
 /**
- * Closed scenic countryside road loop for the Dreamline Rural Bus:
- * Connects Poongavanam Plaza -> En Illam (My Home) -> Nila Gramam -> Pachai Vayal -> Kadalkarai Coast Bus Stop -> back to Poongavanam!
+ * Organized closed scenic road loop for the Dreamline Rural Bus (6 major stops):
+ * Poongavanam Main Station -> Nila Gramam -> Sakura Horikawa Canal Boulevard ->
+ * Pachai Vayal Countryside -> Universal Exhibition Complex -> Kadalkarai Beach -> back to Main Station!
  */
 const BUS_ROAD_CONTROL: Array<{ x: number; z: number }> = [
   { x: 0, z: 29 }, // Poongavanam Station Front Road
   { x: -16, z: 28 },
   { x: -34, z: 26 }, // Nila Gramam Road
-  { x: -42, z: 48 },
-  { x: -24, z: 74 }, // Pachai Vayal Countryside Road
-  { x: 14, z: 84 },
-  { x: 50, z: 96 },
+  { x: -58, z: 54 },
+  { x: -84, z: 124 }, // Southbound Sakura Boulevard
+  { x: -104, z: 205 },
+  { x: -112, z: 278 }, // Sakura Horikawa Canal Boulevard Stop!
+  { x: -84, z: 264 },
+  { x: -56, z: 162 },
+  { x: -32, z: 96 },
+  { x: -14, z: 77 }, // Pachai Vayal Countryside Road
+  { x: 18, z: 84 },
+  { x: 52, z: 96 },
   { x: 80, z: 126 }, // Southern Coastal Approach to Ocean Causeway
   { x: 108, z: 170 }, // Ocean Highway Causeway Bridge (Southbound)
   { x: 136, z: 210 },
@@ -69,7 +78,7 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   );
 }
 
-const ROAD_TABLE_SIZE = 420;
+const ROAD_TABLE_SIZE = 560;
 const roadLut: Array<{ x: number; z: number; arcLen: number }> = [];
 let busRoadTotalLength = 0;
 
@@ -171,6 +180,13 @@ function makeBusStop(id: string, name: string, tamilName: string, ax: number, az
 export const BUS_STOPS: BusStop[] = [
   makeBusStop('bus_poongavanam', 'ஷவீஷ் ஜெஷுருன் சா Stop', 'ஷவீஷ் ஜெஷுருன் சா பேருந்து நிறுத்தம்', 4, 29),
   makeBusStop('bus_nila', 'Nila Gramam Stop', 'நிலா கிராமம் நிறுத்தம்', -34, 27),
+  makeBusStop(
+    'bus_sakura_canal',
+    'Sakura Horikawa Canal Boulevard',
+    'சகுரா ஹோரிகாவா கால்வாய் நிறுத்தம்',
+    SAKURA_CANAL_BUS_STOP_APPROX.x,
+    SAKURA_CANAL_BUS_STOP_APPROX.z
+  ),
   makeBusStop('bus_countryside', 'Pachai Vayal Stop', 'பச்சை வயல் நிறுத்தம்', -14, 77),
   makeBusStop(
     'bus_exhibition',

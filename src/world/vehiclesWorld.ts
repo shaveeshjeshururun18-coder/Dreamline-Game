@@ -6,6 +6,7 @@ import { getAdventureBridgeFloorHeight, sampleAdventureBridgeSlope } from '../ga
 import { vaultFloorYAt } from '../game/homeUndergroundVault';
 import type { BoatId, BoatState, BusState, InteractableItem } from '../game/types';
 import type { ProceduralTextureSet } from './textures';
+import { buildVehicleRiderFigure, type AnimatedRiderHandle } from './livingVehicleRiders3D';
 
 export interface VehiclesWorldSystem {
   group: THREE.Group;
@@ -145,7 +146,7 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
     roughness: 0.15,
     metalness: 0.25,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.44,
   });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x222328, roughness: 0.9 });
   const headlightMat = new THREE.MeshStandardMaterial({
@@ -209,13 +210,35 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
     busGroup.add(w);
     busWheels.push(w);
   }
+  // Lively Bus Driver + 6 Seated Passengers visibly riding inside the World Bus!
+  const busRiders: AnimatedRiderHandle[] = [];
+  const busDriver = buildVehicleRiderFigure(701, 'driving', false, 0.94);
+  busDriver.group.position.set(-0.56, 1.56, 2.75);
+  busGroup.add(busDriver.group);
+  busRiders.push(busDriver);
+
+  const busPassengerSeats: Array<[number, number, number]> = [
+    [-0.64, 1.56, 1.25],
+    [0.64, 1.56, 1.15],
+    [-0.64, 1.56, -0.25],
+    [0.64, 1.56, -0.35],
+    [-0.64, 1.56, -1.75],
+    [0.64, 1.56, -1.85],
+  ];
+  busPassengerSeats.forEach(([px, py, pz], idx) => {
+    const p = buildVehicleRiderFigure(710 + idx * 17, 'passenger', false, 0.92);
+    p.group.position.set(px, py, pz);
+    busGroup.add(p.group);
+    busRiders.push(p);
+  });
+
   group.add(busGroup);
 
   let busWheelAngle = 0;
 
   busGroup.rotation.order = 'YXZ';
 
-  const syncBus = (bus: BusState, _time: number, lanternStrength: number) => {
+  const syncBus = (bus: BusState, time: number, lanternStrength: number) => {
     const prevY = busGroup.position.y > 0.2 ? busGroup.position.y : groundHeightAt(bus.worldX, bus.worldZ);
     const bridgeDeckY = bus.inVault
       ? null
@@ -235,6 +258,11 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
     busDoor.position.z = 2.45 - bus.doorOpen * 0.75;
     busWheelAngle += (bus.speedKmh / 3.6) * 0.04;
     for (const w of busWheels) w.rotation.x = busWheelAngle;
+
+    const busSpeedFactor = Math.max(0.35, bus.speedKmh / 32);
+    for (let i = 0; i < busRiders.length; i++) {
+      busRiders[i].update(time, busSpeedFactor);
+    }
 
     busWindowMat.emissiveIntensity = 0.18 + lanternStrength * 1.1;
     headlightMat.emissiveIntensity = 0.65 + lanternStrength * 1.5;
@@ -1090,6 +1118,23 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
   makeSovereignShipMesh();
   makeSsjExpeditionBoatMesh();
 
+  // Cheerful sightseeing boat passengers aboard coastal & expedition boats
+  const boatPassengers: AnimatedRiderHandle[] = [];
+  const coastalGuest = buildVehicleRiderFigure(741, 'passenger', false, 0.92);
+  coastalGuest.group.position.set(0.18, 0.44, 0.72);
+  boatVisuals.coastal_boat.root.add(coastalGuest.group);
+  boatPassengers.push(coastalGuest);
+
+  const catamaranGuest = buildVehicleRiderFigure(752, 'standing_wave', false, 0.94);
+  catamaranGuest.group.position.set(-0.68, 0.56, 0.75);
+  boatVisuals.bamboo_catamaran.root.add(catamaranGuest.group);
+  boatPassengers.push(catamaranGuest);
+
+  const ssjGuest = buildVehicleRiderFigure(763, 'standing_wave', false, 0.96);
+  ssjGuest.group.position.set(0.72, 1.05, 2.35);
+  boatVisuals.ssj_expedition_boat.root.add(ssjGuest.group);
+  boatPassengers.push(ssjGuest);
+
   const boatPrompts: Record<BoatId, InteractableItem> = {
     lake_boat: {
       id: 'board_lake_boat',
@@ -1256,6 +1301,9 @@ export function buildVehiclesWorld(textures: ProceduralTextureSet): VehiclesWorl
       const prompt = boatPrompts[b.id];
       prompt.x = b.x;
       prompt.z = b.z;
+    }
+    for (let i = 0; i < boatPassengers.length; i++) {
+      boatPassengers[i].update(time, 0.85);
     }
   };
 

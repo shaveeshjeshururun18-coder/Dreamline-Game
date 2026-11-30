@@ -521,8 +521,9 @@ test('collision solver blocks solid boxes, deep water, and world boundary', () =
   assert.equal(hitWater.collided, true);
 });
 
-test('railway spline is closed, smooth, crosses the sea to Ocean Exhibition Complex & SSJ Dinosaur Island, and links all 9 stations including Snow Summit & Thar Desert Oasis', () => {
-  assert.equal(STATIONS.length, 9);
+test('railway spline is closed, smooth, crosses the sea to Ocean Exhibition Complex & SSJ Dinosaur Island, and links all 10 stations including Sakura Horikawa Canal, Snow Summit & Thar Desert Oasis', () => {
+  assert.equal(STATIONS.length, 10);
+  assert.ok(STATIONS.some((s) => s.id === 'sakura_canal_station'));
   assert.ok(STATIONS.some((s) => s.id === 'iceland_gateway' && s.connectsToIceland));
   assert.ok(STATIONS.some((s) => s.id === 'panimalai_snow_station' && s.connectsToIceland));
   assert.ok(STATIONS.some((s) => s.id === 'thar_desert_station'));
@@ -656,7 +657,8 @@ test('all 5 regions classify cleanly and En Illam two-storey house supports stai
 });
 
 test('countryside bus loops smoothly, stops with doors open, and allows boarding nearby', () => {
-  assert.equal(BUS_STOPS.length, 5);
+  assert.equal(BUS_STOPS.length, 6);
+  assert.ok(BUS_STOPS.some((s) => s.id === 'bus_sakura_canal'));
   assert.ok(BUS_STOPS.some((s) => s.id === 'bus_exhibition'));
   let bus = createInitialBusState();
   let stoppedWithDoor = false;
@@ -3577,16 +3579,16 @@ test('Test 68: Enormous Jurassic Park Island + Motorized Swinging Gate + Integra
   }
   assert.ok(jpState.gateOpenProgress < 0.05, `Expected manual close (<0.05), got ${jpState.gateOpenProgress}`);
 
-  // 3. All 21 Wildlife Sanctuary species (zero snakes) are integrated right onto dry Jurassic Park Island
+  // 3. Strict ecosystem separation: modern Wildlife Forest Sanctuary lives on Vana Wildlife Island (NOT Dinosaur Island!)
   assert.equal(
     isOnDinosaurIsland(WILDLIFE_FOREST_SANCTUARY_CENTER.x, WILDLIFE_FOREST_SANCTUARY_CENTER.z),
-    true,
-    'Wildlife Sanctuary center must sit directly on Jurassic Park Island'
+    false,
+    'Modern Wildlife Sanctuary must stay strictly separated off Dinosaur Island'
   );
   assert.equal(
     isWaterAt(WILDLIFE_FOREST_SANCTUARY_CENTER.x, WILDLIFE_FOREST_SANCTUARY_CENTER.z),
     false,
-    'Wildlife Sanctuary center on Jurassic Park Island must be dry land'
+    'Wildlife Sanctuary center on Vana Wildlife Island must be dry land'
   );
 
   // 4. Orange Rescue Helicopter rests cleanly on En Illam External East Rooftop Pad C (y = 10.4m) and NEVER sinks!
@@ -4357,7 +4359,10 @@ test('78. Dinosaur Island 4-Scenery Wildlife, Snow & Desert Biome Wildlife (Zero
   const trexSpec = SSJ_DINOSAUR_SPECIES.find((d) => d.id === 'trex')!;
   const brachiSpec = SSJ_DINOSAUR_SPECIES.find((d) => d.id === 'brachiosaurus')!;
   assert.ok(trexSpec.scale >= 3.0 && brachiSpec.scale >= 3.8, 'Dinosaurs must be huge and immediately visible');
-  assert.ok(trexSpec.localZ >= 140 && brachiSpec.localZ >= 140, 'Colossal greeting dinosaurs must roam right inside the South Grand Gate entrance');
+  assert.ok(
+    brachiSpec.localZ >= 100 && Math.hypot(trexSpec.localX, trexSpec.localZ) < 160,
+    'Colossal Brachiosaurus must roam the South Herbivore Valley and T-Rex must patrol its central canyon paddock'
+  );
 
   // 3. Snow & Desert biomes each have rich non-snake wildlife across all major landmarks
   const snowSpecies = ALL_BIOME_WILDLIFE_SPECIES.filter((s) => s.region === 'snow');
@@ -5130,15 +5135,16 @@ test('Expanded Dinosaur Island Sanctuary hosts all 75 species (26 dinos + 36 wil
     );
   }
 
-  // 2. Initial state spawns all 75 species cleanly around Dinosaur Island
+  // 2. Initial state strictly spawns ONLY Dinosaurs & Prehistoric Marine Reptiles on Dinosaur Island (zero modern wildlife!)
   let state = createInitialDinoSanctuaryState();
-  assert.equal(state.creatures.length, 75);
+  const initialCount = state.creatures.length;
+  assert.ok(initialCount >= 40, `Expected rich pure dinosaur population (>=40), got ${initialCount}`);
   const initialHud = extractDinoSanctuaryHud(state, DINOSAUR_ISLAND_CENTER.x, DINOSAUR_ISLAND_CENTER.z + 180);
-  assert.equal(initialHud.population, 75);
-  assert.equal(initialHud.speciesCount, 75);
-  assert.equal(initialHud.dinoCount, 26);
-  assert.equal(initialHud.wildlifeCount, 36);
-  assert.equal(initialHud.oceanCount, 13);
+  assert.equal(initialHud.population, initialCount);
+  assert.equal(initialHud.speciesCount, 30);
+  assert.ok(initialHud.dinoCount >= 26);
+  assert.equal(initialHud.wildlifeCount, 0);
+  assert.equal(initialHud.oceanCount, 4);
 
   // 3. Dropping leaves near a herbivore attracts it and gets eaten; dropping meat near a carnivore gets eaten
   const herbivore = state.creatures.find((c) => c.domain === 'land' && c.diet === 'herbivore')!;
@@ -5151,9 +5157,9 @@ test('Expanded Dinosaur Island Sanctuary hosts all 75 species (26 dinos + 36 wil
   }
   assert.ok(state.totalFed >= 2, `Expected dropped leaves & meat to be eaten (totalFed=${state.totalFed})`);
 
-  // 4. Spawning any species, inspecting nearest, petting, and resetting back to 75 species all work
+  // 4. Spawning any dinosaur species, inspecting nearest, petting, and resetting all work
   state = spawnSanctuaryCreature(state, 'indominus', DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
-  assert.equal(state.creatures.length, 76);
+  assert.equal(state.creatures.length, initialCount + 1);
   assert.ok(state.selectedCreatureId !== null);
 
   state = petSanctuaryCreature(state, DINOSAUR_ISLAND_CENTER.x + 10, DINOSAUR_ISLAND_CENTER.z + 120);
@@ -5165,7 +5171,7 @@ test('Expanded Dinosaur Island Sanctuary hosts all 75 species (26 dinos + 36 wil
   assert.ok(state.selectedCreatureId !== null);
 
   state = resetDinoSanctuary();
-  assert.equal(state.creatures.length, 75);
+  assert.equal(state.creatures.length, initialCount);
 });
 
 test('Dinosaur Island arrival visibility & Real-Time Procedural Animal Waves dynamically populate all 8 clearings with predators and herbivores', async () => {
@@ -5184,22 +5190,32 @@ test('Dinosaur Island arrival visibility & Real-Time Procedural Animal Waves dyn
   } = await import('./dinoSanctuaryCatalog');
   const { DINOSAUR_EXPLORER_SPAWN, DINOSAUR_ISLAND_CENTER } = await import('./dinosaurIsland');
 
-  // 1. Arrival visibility: explorers spawning at DINOSAUR_EXPLORER_SPAWN immediately see showcase dinosaurs & wildlife nearby!
+  // 1. Even ecological spread: zero cramped pileup right at the gate mouth, with calm herbivores roaming the front forest valley!
   let state = createInitialDinoSanctuaryState();
-  const nearArrivalCount = countLandFaunaNear(
+  const crammedDoorwayCount = countLandFaunaNear(
     state.creatures,
     DINOSAUR_EXPLORER_SPAWN.x,
     DINOSAUR_EXPLORER_SPAWN.z,
-    40
+    38
   );
   assert.ok(
-    nearArrivalCount >= 8,
-    `Expected at least 8 showcase dinosaurs & wildlife within 40m of arrival spawn, got ${nearArrivalCount}`
+    crammedDoorwayCount <= 2,
+    `Expected clean open forest doorway (<= 2 creatures within 38m of gate), got ${crammedDoorwayCount}`
+  );
+  const frontForestValleyCount = countLandFaunaNear(
+    state.creatures,
+    DINOSAUR_ISLAND_CENTER.x,
+    DINOSAUR_ISLAND_CENTER.z + 138,
+    78
+  );
+  assert.ok(
+    frontForestValleyCount >= 5,
+    `Expected at least 5 calm forest animals visible across the front herbivore valley, got ${frontForestValleyCount}`
   );
 
-  // 2. All 13 ocean & water dinosaurs swim visibly at positive surface lift (never buried below opaque water!)
+  // 2. All 4 prehistoric ocean & water dinosaurs swim visibly at positive surface lift (never buried below opaque water!)
   const oceanCreatures = state.creatures.filter((c) => c.domain === 'ocean');
-  assert.equal(oceanCreatures.length, 13);
+  assert.equal(oceanCreatures.length, 4);
   for (const oc of oceanCreatures) {
     assert.ok(
       oc.y > 0 && oc.swimDepth > 0,
@@ -5207,11 +5223,14 @@ test('Dinosaur Island arrival visibility & Real-Time Procedural Animal Waves dyn
     );
   }
 
-  // 3. Every single one of the 75 species can be located by speciesId and all 8 clearings start populated
+  // 3. Every single one of the 30 prehistoric dinosaur species can be located by speciesId and all 8 clearings start populated
   for (const spec of DINO_SANCTUARY_SPECIES) {
+    if (spec.category !== 'dino' && !['mosasaurus', 'plesiosaur', 'megalodon', 'ichthyosaur'].includes(spec.id)) {
+      continue;
+    }
     assert.ok(
       findSanctuaryCreatureBySpecies(state, spec.id) !== null,
-      `Missing living species ${spec.id} in initial Dinosaur Island Sanctuary`
+      `Missing living prehistoric species ${spec.id} in initial Dinosaur Island Sanctuary`
     );
   }
   const initialCoverage = getClearingDensityReport(state.creatures);
@@ -5286,7 +5305,7 @@ test('90. Defined animal walk/run movement paths, Refresh Population & North Gra
   assert.ok(SANCTUARY_MOVEMENT_PATHS.length >= 6);
   let sanctuary = createInitialDinoSanctuaryState();
   const landAnimals = sanctuary.creatures.filter((c) => c.domain === 'land');
-  assert.ok(landAnimals.length >= 50);
+  assert.ok(landAnimals.length >= 38);
   for (const a of landAnimals) {
     assert.ok(
       a.pathWaypoints.length >= 4,
@@ -5335,8 +5354,13 @@ test('90. Defined animal walk/run movement paths, Refresh Population & North Gra
     DINOSAUR_ISLAND_CENTER.z - 120
   );
   assert.ok(
-    refreshed.creatures.length >= 75 && refreshed.creatures.length <= DINO_SANCTUARY_MAX_CREATURES,
-    `Refresh Population must restore all 75+ species within cap, got ${refreshed.creatures.length}`
+    refreshed.creatures.length >= 38 && refreshed.creatures.length <= DINO_SANCTUARY_MAX_CREATURES,
+    `Refresh Population must restore all 30 prehistoric dinosaur species (38+ living dinos) within cap, got ${refreshed.creatures.length}`
+  );
+  assert.equal(
+    refreshed.creatures.filter((c) => c.category === 'wildlife').length,
+    0,
+    'Refresh Population on Dinosaur Island must keep modern wildlife count strictly 0'
   );
 
   // 4. Backside North Ocean Water Bridge is dry, elevated, walkable/drivable & part of Dinosaur Island

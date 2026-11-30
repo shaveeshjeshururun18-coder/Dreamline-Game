@@ -8,6 +8,7 @@ import {
   type AabbCollider,
 } from '../game/terrain';
 import { vaultFloorYAt } from '../game/homeUndergroundVault';
+import { buildVehicleRiderFigure, type AnimatedRiderHandle } from './livingVehicleRiders3D';
 
 const PALETTE = {
   mainBodyPink: 0xe8add7,
@@ -1354,6 +1355,18 @@ export function buildEnchantedForestWorld(isSoftwareGl: boolean): EnchantedFores
   cabinLight.position.set(0, 1.72, -0.2);
   chassis.add(cabinLight);
 
+  // Two cheerful road-trip companions relaxing on Olga's rear camper lounge bench!
+  const olgaPassengers: AnimatedRiderHandle[] = [];
+  for (const [px, seed] of [
+    [-0.42, 951],
+    [0.42, 962],
+  ] as const) {
+    const guest = buildVehicleRiderFigure(seed, 'passenger', false, 0.88);
+    guest.group.position.set(px, bottomY + 0.56, -1.52);
+    chassis.add(guest.group);
+    olgaPassengers.push(guest);
+  }
+
   // 4 Independent Steering & Spinning Vintage Wheels
   const makeWheel = (isLeftSide: boolean) => {
     const steerPivot = new THREE.Group();
@@ -1533,6 +1546,10 @@ export function buildEnchantedForestWorld(isSoftwareGl: boolean): EnchantedFores
     }
     for (let i = 0; i < rightIndMeshes.length; i++) {
       rightIndMeshes[i].material = rBlink ? matIndOn : matIndOff;
+    }
+
+    for (let i = 0; i < olgaPassengers.length; i++) {
+      olgaPassengers[i].update(elapsed, Math.max(0.4, Math.abs(camper.speed) / 14));
     }
 
     // Keep live interactable synced to Olga's current location!

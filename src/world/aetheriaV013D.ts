@@ -4,6 +4,7 @@ import {
   sampleAetheriaDynamicPaint,
   type AetheriaV01State,
 } from '../game/aetheriaV01';
+import { buildVehicleRiderFigure } from './livingVehicleRiders3D';
 
 export interface AetheriaV01World {
   group: THREE.Group;
@@ -283,6 +284,11 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
   canopy.renderOrder = 3;
   bodyGroup.add(canopy);
 
+  // Futuristic animated co-pilot seated in the right sport bucket seat visible through panoramic canopy
+  const coPilot = buildVehicleRiderFigure(988, 'passenger', true, 0.82, 0x38bdf8);
+  coPilot.group.position.set(0.36, 0.14, 0.12);
+  bodyGroup.add(coPilot.group);
+
   const spine = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.07, 1.55)), titaniumMat);
   spine.position.set(0, 0.72, -0.95);
   spine.rotation.x = 0.2;
@@ -329,6 +335,55 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
   const underglow = new THREE.PointLight(0x38bdf8, 1.1, 10, 1.6);
   underglow.position.set(0, -0.3, 0);
   bodyGroup.add(underglow);
+
+  // 5B. AMPHIBIOUS HYDRO-SKIM WATER TRANSPORT REPULSOR RING & TWIN FOAM WAKE RIBBONS
+  const hydroGroup = new THREE.Group();
+  hydroGroup.visible = false;
+  group.add(hydroGroup);
+
+  const hydroRingMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  const hydroRing = new THREE.Mesh(track(new THREE.RingGeometry(1.18, 1.56, 36)), hydroRingMat);
+  hydroRing.rotation.x = -Math.PI / 2;
+  hydroRing.scale.set(1.0, 2.05, 1.0);
+  hydroRing.position.set(0, 0.08, -0.05);
+  hydroGroup.add(hydroRing);
+
+  const hydroWakeMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xe0f7ff,
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const hydroWakeGeo = track(new THREE.PlaneGeometry(0.68, 6.4));
+  hydroWakeGeo.rotateX(-Math.PI / 2);
+  const wakeLeft = new THREE.Mesh(hydroWakeGeo, hydroWakeMat);
+  wakeLeft.position.set(-1.35, 0.06, -4.6);
+  wakeLeft.rotation.y = 0.24;
+  hydroGroup.add(wakeLeft);
+
+  const wakeRight = new THREE.Mesh(hydroWakeGeo, hydroWakeMat);
+  wakeRight.position.set(1.35, 0.06, -4.6);
+  wakeRight.rotation.y = -0.24;
+  hydroGroup.add(wakeRight);
+
+  const hydroJetTrail = new THREE.Mesh(
+    track(new THREE.PlaneGeometry(1.05, 5.2)).rotateX(-Math.PI / 2),
+    hydroRingMat
+  );
+  hydroJetTrail.position.set(0, 0.07, -4.4);
+  hydroGroup.add(hydroJetTrail);
 
   // 6. ANIMATED DIHEDRAL BUTTERFLY DOORS
   const doorPanelGeo = track(new THREE.BoxGeometry(0.1, 0.36, 1.32));
@@ -612,6 +667,47 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
   }
   steeringYoke.add(new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.06, 0.04)), energyGlowMat));
 
+  // 10. SUBMARINE UNDERWATER SONAR BEAMS & RISING BUBBLE TRAIL VFX
+  const subVfxGroup = new THREE.Group();
+  subVfxGroup.visible = false;
+  bodyGroup.add(subVfxGroup);
+
+  const sonarBeamGeo = track(new THREE.ConeGeometry(1.75, 13.5, 18, 1, true));
+  sonarBeamGeo.rotateX(-Math.PI / 2);
+  const sonarBeamMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x38e8ff,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  for (const sx of [-0.62, 0.62]) {
+    const beam = new THREE.Mesh(sonarBeamGeo, sonarBeamMat);
+    beam.position.set(sx, 0.08, 8.9);
+    subVfxGroup.add(beam);
+  }
+
+  const bubbleGeo = track(new THREE.SphereGeometry(0.08, 8, 8));
+  const bubbleMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xdff8ff,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    })
+  );
+  const subBubbles: Array<{ mesh: THREE.Mesh; seed: number; side: number }> = [];
+  for (let i = 0; i < 16; i++) {
+    const bm = new THREE.Mesh(bubbleGeo, bubbleMat);
+    const side = i % 2 === 0 ? -1 : 1;
+    bm.position.set(side * 0.55, 0.1, -2.3 - (i % 6) * 0.45);
+    subVfxGroup.add(bm);
+    subBubbles.push({ mesh: bm, seed: i * 0.73, side });
+  }
+
   let lastDashDraw = -1;
 
   const drawDashboard = (state: AetheriaV01State) => {
@@ -631,32 +727,50 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
     dashCtx.fillText(String(state.speedKmh).padStart(3, '0'), 36, 74);
     dashCtx.fillStyle = '#38bdf8';
     dashCtx.font = '600 13px sans-serif';
-    dashCtx.fillText('KM/H', 38, 96);
+    const maxTag = state.unlimitedSpeed
+      ? 'KM/H · MAX ∞'
+      : `KM/H · MAX ${state.topSpeedKmh ?? 320}`;
+    dashCtx.fillText(maxTag, 38, 96);
 
-    dashCtx.fillStyle = state.mode === 'flight' ? '#38bdf8' : '#a7f3d0';
+    dashCtx.fillStyle =
+      state.mode === 'submarine'
+        ? '#22d3ee'
+        : state.mode === 'flight'
+          ? '#38bdf8'
+          : state.onWater
+            ? '#22d3ee'
+            : '#a7f3d0';
     dashCtx.font = 'bold 16px sans-serif';
     const label =
-      state.mode === 'flight'
-        ? 'VTOL FLIGHT ACTIVE'
-        : state.mode === 'ground'
-          ? 'GROUND HYPERDRIVE'
-          : 'TRANSFORMING...';
+      state.mode === 'submarine'
+        ? 'SUBMARINE DIVE ACTIVE'
+        : state.mode === 'flight'
+          ? 'VTOL FLIGHT ACTIVE'
+          : state.mode === 'ground'
+            ? state.onWater
+              ? 'WATER HYDRO-SKIM'
+              : 'GROUND HYPERDRIVE'
+            : 'TRANSFORMING...';
     dashCtx.fillText(label, 176, 42);
 
     const pitchY = 74 + state.pitch * 40;
-    dashCtx.strokeStyle = '#38bdf8';
+    dashCtx.strokeStyle = state.mode === 'submarine' ? '#22d3ee' : '#38bdf8';
     dashCtx.lineWidth = 3;
     dashCtx.beginPath();
     dashCtx.moveTo(210, pitchY);
     dashCtx.lineTo(302, pitchY);
     dashCtx.stroke();
 
-    dashCtx.fillStyle = '#7dd3fc';
+    dashCtx.fillStyle = state.mode === 'submarine' ? '#67e8f9' : '#7dd3fc';
     dashCtx.font = 'bold 38px sans-serif';
-    dashCtx.fillText(`${state.altitudeM.toFixed(1)}m`, 374, 74);
+    const metricVal =
+      state.mode === 'submarine'
+        ? `${(state.depthM ?? 0).toFixed(1)}m`
+        : `${state.altitudeM.toFixed(1)}m`;
+    dashCtx.fillText(metricVal, 374, 74);
     dashCtx.fillStyle = '#94a3b8';
     dashCtx.font = '600 13px sans-serif';
-    dashCtx.fillText('ALTITUDE', 380, 96);
+    dashCtx.fillText(state.mode === 'submarine' ? 'DEPTH' : 'ALTITUDE', 380, 96);
 
     dashTexture.needsUpdate = true;
   };
@@ -681,6 +795,7 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
     group.rotation.z = state.roll;
 
     bodyGroup.position.y = 0.44 + state.flightMorph * 0.22 + hoverBob;
+    coPilot.update(elapsed, Math.max(0.45, Math.abs(state.speed) / 28));
 
     // Dihedral butterfly doors
     doorLeft.rotation.z = -state.doorProgress * 0.92;
@@ -733,10 +848,44 @@ export function buildAetheriaV01World(isSoftwareGl = false): AetheriaV01World {
       w.thrustCone.scale.set(1, 0.7 + state.propulsionPower * 0.9, 1);
     }
 
-    // LED lighting & underglow
+    // LED lighting, underglow & amphibious hydro-skim water wake VFX
     ledFrontMat.emissiveIntensity = state.powerOn ? 3.2 : 0.15;
     ledRearMat.emissiveIntensity = state.powerOn ? (state.braking ? 5.0 : 3.2) : 0.15;
-    underglow.intensity = state.powerOn ? 0.8 + tiltT * 2.2 : 0;
+    const waterActive = Boolean(state.onWater && state.mode === 'ground');
+    const subActive = state.mode === 'submarine';
+    hydroGroup.visible = waterActive;
+    subVfxGroup.visible = subActive;
+    if (subActive) {
+      const speedNorm = Math.min(1, Math.abs(state.speed) / 22);
+      sonarBeamMat.opacity = state.powerOn ? 0.18 + Math.sin(elapsed * 3.5) * 0.04 : 0;
+      for (let i = 0; i < subBubbles.length; i++) {
+        const b = subBubbles[i];
+        const cycle = (elapsed * (1.1 + speedNorm * 1.6) + b.seed) % 1;
+        b.mesh.position.set(
+          b.side * (0.48 + Math.sin(elapsed * 5 + b.seed) * 0.16),
+          0.02 + cycle * 1.45,
+          -2.15 - cycle * (1.8 + speedNorm * 2.6)
+        );
+        const s = 0.5 + Math.sin(cycle * Math.PI) * 0.85;
+        b.mesh.scale.setScalar(s);
+      }
+      underglow.color.setHex(0x06b6d4);
+      underglow.intensity = state.powerOn ? 2.4 : 0;
+    } else if (waterActive) {
+      const wakeInt = Math.max(0.22, state.waterWakeIntensity ?? 0.35);
+      const pulse = 0.92 + Math.sin(elapsed * 7.5) * 0.08;
+      hydroRingMat.opacity = 0.35 + wakeInt * 0.45;
+      hydroRing.scale.set(pulse, 2.05 * pulse, 1);
+      hydroWakeMat.opacity = Math.min(0.85, 0.18 + wakeInt * 0.65);
+      const wakeScaleZ = 0.45 + wakeInt * 1.15;
+      wakeLeft.scale.set(0.8 + wakeInt * 0.45, 1, wakeScaleZ);
+      wakeRight.scale.set(0.8 + wakeInt * 0.45, 1, wakeScaleZ);
+      hydroJetTrail.scale.set(0.75 + wakeInt * 0.35, 1, 0.4 + wakeInt * 1.2);
+      underglow.color.setHex(0x22d3ee);
+      underglow.intensity = state.powerOn ? 1.85 + wakeInt * 1.4 : 0;
+    } else {
+      underglow.intensity = state.powerOn ? 0.8 + tiltT * 2.2 : 0;
+    }
 
     // Cockpit yoke & rotating holographic globe
     steeringYoke.rotation.z = -state.steerAngle * 1.3;

@@ -163,13 +163,25 @@ export function getAdventureBridgeFloorHeight(
     ? sampleAdventureBridgeDeckY(ADVENTURE_BRIDGE_MID_X)
     : sampleAdventureBridgeDeckY(x);
 
-  // Seamless ramp entry engagement near both grounded ends
-  const nearGroundedRamp = deckY <= 4.6;
-  if (nearGroundedRamp || currentY >= deckY - 3.8) {
+  // Seamless ramp entry engagement near both grounded ends & generous climb tolerance for fast bikes/cars
+  const nearGroundedRamp = deckY <= 5.5;
+  if (nearGroundedRamp || currentY >= deckY - 5.2) {
     return deckY;
   }
 
   return null;
+}
+
+/**
+ * True when a walker, bicycle, motorbike, or car at (x, z, currentY) is riding on the elevated
+ * Grand Sky Adventure Suspension Bridge or East Ocean Sky-Atoll (and therefore safely above ocean water).
+ */
+export function isOnElevatedAdventureBridge(
+  x: number,
+  z: number,
+  currentY: number
+): boolean {
+  return getAdventureBridgeFloorHeight(x, z, currentY + 1.4) !== null;
 }
 
 export interface BridgeTransitPose {

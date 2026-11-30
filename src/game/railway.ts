@@ -10,6 +10,10 @@ import { DINOSAUR_STATION_APPROX } from './dinosaurIsland';
 import { EXHIBITION_STATION_POS } from './exhibitionComplex';
 import { DESERT_TRAIN_STATION_APPROX } from './desertOasis';
 import {
+  DEFAULT_CANAL_CONFIG,
+  SAKURA_CANAL_WORLD_TRAIN_STATION_APPROX,
+} from './japaneseCanalDistrict';
+import {
   ADVENTURE_BRIDGE_END_X,
   ADVENTURE_BRIDGE_START_X,
   ADVENTURE_BRIDGE_TRAIN_LANE_Z,
@@ -94,11 +98,23 @@ const CONTROL_POINTS: Array<{ x: number; z: number }> = [
   { x: -176, z: 6.0 },
   { x: -178, z: 66.0 },
   { x: -168, z: 112.0 }, // Thar Desert Oasis & Pyramid Ruins Station
-  { x: -164, z: 138.0 },
-  { x: -146, z: 144.0 },
-  { x: -136, z: 122.0 },
-  { x: -136, z: 84.0 },
-  { x: -140, z: 44.0 },
+  // Scenic Southward Extension to Sakura Horikawa Canal & Joined Expanded Sakura Grand Tunnel!
+  { x: -162, z: 152.0 },
+  { x: -140, z: 184.0 },
+  { x: -94, z: 194.0 },
+  { x: -86.2, z: 238.0 },
+  { x: -85.4, z: 295.0 }, // Sakura Horikawa Canal Station (Direct World Train ↔ Canal Transfer!)
+  { x: -84.6, z: 348.0 }, // Entering Joined & Expanded Sakura Grand Tunnel South Portal!
+  { x: -83.4, z: 388.0 }, // Inside Joined & Expanded Sakura Grand Tunnel (Alongside Indian, Maglev & Shinkansen!)
+  { x: -82.4, z: 422.0 }, // Exiting Joined & Expanded Sakura Grand Tunnel North Portal!
+  { x: -62.0, z: 426.0 },
+  { x: -53.0, z: 372.0 },
+  { x: -55.0, z: 295.0 },
+  { x: -60.0, z: 214.0 },
+  { x: -84, z: 156.0 },
+  { x: -124, z: 136.0 },
+  { x: -136, z: 96.0 },
+  { x: -140, z: 48.0 },
   { x: -134, z: 6.0 },
   { x: -104, z: -16.0 },
   { x: -70, z: -24.0 },
@@ -119,7 +135,7 @@ function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): 
   );
 }
 
-const TABLE_SIZE = 2400;
+const TABLE_SIZE = 3000;
 
 interface LutEntry {
   x: number;
@@ -184,6 +200,8 @@ let ELEVATED_START_T = 0.048;
 let ELEVATED_END_T = 0.118;
 let SKY_BRIDGE_START_T = 0.30;
 let SKY_BRIDGE_END_T = 0.48;
+let SAKURA_CANAL_START_T = 0.72;
+let SAKURA_CANAL_END_T = 0.785;
 let SUBWAY_START_T = 0.825;
 let SUBWAY_END_T = 0.935;
 
@@ -232,6 +250,18 @@ export function getRailwayGradeProfile(tNormalized: number): {
     const edgeBlend = Math.min(smooth01(u / 0.045), smooth01((1 - u) / 0.045));
     const y = 0.14 + (deckY - 0.14 + 0.08) * edgeBlend;
     return { y, gradeType: y > 0.85 ? 'sky_bridge' : 'surface' };
+  }
+
+  // 2b. Joined Sakura Horikawa Canal & Expanded Sakura Grand Tunnel Corridor (smoothly rides flush on canal deckY + 0.32m!)
+  if (t >= SAKURA_CANAL_START_T && t <= SAKURA_CANAL_END_T) {
+    const span = Math.max(1e-5, SAKURA_CANAL_END_T - SAKURA_CANAL_START_T);
+    const u = (t - SAKURA_CANAL_START_T) / span;
+    const rampUp = smooth01(u / 0.16);
+    const rampDown = smooth01((1 - u) / 0.16);
+    const factor = Math.min(rampUp, rampDown);
+    const targetRailY = DEFAULT_CANAL_CONFIG.deckY + 0.32;
+    const y = 0.14 + factor * (targetRailY - 0.14);
+    return { y, gradeType: 'surface' };
   }
 
   // 3. Real-Life Underground Metro Subway Tunnel (-7.2m beneath western corridor between Thar Desert & Iceland Halt)
@@ -441,6 +471,15 @@ export const STATIONS: StationStop[] = [
     1
   ),
   makeStationStop(
+    'sakura_canal_station',
+    'Sakura Horikawa Canal',
+    'சகுரா ஹோரிகாவா கால்வாய்',
+    'Blossom Canal & Boats',
+    SAKURA_CANAL_WORLD_TRAIN_STATION_APPROX.x,
+    SAKURA_CANAL_WORLD_TRAIN_STATION_APPROX.z,
+    1
+  ),
+  makeStationStop(
     'iceland_gateway',
     'Iceland Express Halt',
     'ஐஸ்லாந்து நுழைவு',
@@ -452,8 +491,8 @@ export const STATIONS: StationStop[] = [
   ),
 ].sort((a, b) => a.splineT - b.splineT);
 
-// Dynamically anchor Elevated Sky Viaduct (between Pachai Meadow & Exhibition) and Underground Metro Subway Tunnel (between Thar Desert & Iceland Halt)
-// so all 9 stations stay cleanly level at surface platform elevation y = 0.14m!
+// Dynamically anchor Elevated Sky Viaduct (between Pachai Meadow & Exhibition) and Underground Metro Subway Tunnel (between Sakura Horikawa Canal & Iceland Halt)
+// so all 10 stations stay cleanly level at surface platform elevation y = 0.14m!
 (function calibrateCombinedRailGrades() {
   const pachai = STATIONS.find((s) => s.id === 'pachai_meadow_halt');
   const exhibition = STATIONS.find((s) => s.id === 'exhibition_complex_station');
@@ -462,12 +501,32 @@ export const STATIONS: StationStop[] = [
     ELEVATED_START_T = pachai.splineT + span * 0.14;
     ELEVATED_END_T = pachai.splineT + span * 0.68;
   }
-  const thar = STATIONS.find((s) => s.id === 'thar_desert_station');
+  const sakuraCanal = STATIONS.find((s) => s.id === 'sakura_canal_station');
+  const tharDesert = STATIONS.find((s) => s.id === 'thar_desert_station');
   const iceland = STATIONS.find((s) => s.id === 'iceland_gateway');
-  if (thar && iceland && iceland.splineT > thar.splineT + 0.06) {
-    const span = iceland.splineT - thar.splineT;
-    SUBWAY_START_T = thar.splineT + span * 0.18;
-    SUBWAY_END_T = thar.splineT + span * 0.84;
+  if (sakuraCanal && tharDesert && iceland) {
+    // Anchor Sakura Horikawa Canal & Joined Expanded Sakura Grand Tunnel corridor (z >= 208 through z <= 424 on East Bank)
+    let sakFirstT = -1;
+    let sakLastT = -1;
+    for (let i = 0; i <= TABLE_SIZE; i++) {
+      const tt = rawSamples[i].arcLen / totalLength;
+      if (tt <= tharDesert.splineT || tt >= iceland.splineT) continue;
+      const p = rawSamples[i];
+      if (p.z >= 206 && p.x <= -66 && p.x >= -104) {
+        if (sakFirstT < 0) sakFirstT = tt;
+        sakLastT = tt;
+      }
+    }
+    if (sakFirstT > 0 && sakLastT > sakFirstT) {
+      SAKURA_CANAL_START_T = Math.max(tharDesert.splineT + 0.008, sakFirstT - 0.009);
+      SAKURA_CANAL_END_T = Math.min(iceland.splineT - 0.06, sakLastT + 0.012);
+    }
+    const postSakuraStart = Math.max(sakuraCanal.splineT, SAKURA_CANAL_END_T + 0.012);
+    if (iceland.splineT > postSakuraStart + 0.03) {
+      const span = iceland.splineT - postSakuraStart;
+      SUBWAY_START_T = postSakuraStart + span * 0.14;
+      SUBWAY_END_T = postSakuraStart + span * 0.82;
+    }
   }
 
   // Dynamically anchor Grand Sky Adventure Bridge span (East Entry 336 -> West Entry -76 at z = 62.35)

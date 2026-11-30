@@ -18,6 +18,7 @@ import {
   Flame,
   Footprints,
   Home,
+  Layers,
   Map as MapIcon,
   Megaphone,
   MountainSnow,
@@ -36,8 +37,13 @@ import {
   Volume2,
   VolumeX,
   Building2,
+  Box,
   Camera,
+  Flag,
+  Hammer,
   Sparkles,
+  Trash2,
+  Wand2,
   Wrench,
   Waves,
   Wind,
@@ -45,6 +51,21 @@ import {
   Zap,
 } from 'lucide-react';
 import type { HudSnapshot, TrainBoardingStatus, TrainViewMode, TransportMode } from '../game/types';
+import {
+  MAX_PLAYER_VOXELS,
+  VOXEL_PALETTE,
+  type VoxelMaterialId,
+  type VoxelPresetId,
+} from '../game/voxelSkyIsles';
+import {
+  CANAL_INSPECTION_CAMERAS,
+  type CanalDistrictConfig,
+  type CanalInspectionCameraId,
+} from '../game/japaneseCanalDistrict';
+import {
+  WILDLIFE_ISLAND_LANDMARKS,
+  type WildlifeIslandLandmarkId,
+} from '../game/wildlifeIsland';
 import { getHeroById, getHeroOutfitById, getHeroPowerOptions } from '../game/heroCharacters';
 import {
   CAMERA_PERSPECTIVES,
@@ -53,6 +74,7 @@ import {
 import {
   AETHERIA_FINISHES,
   AETHERIA_FINISH_ORDER,
+  AETHERIA_SPEED_PRESETS_KMH,
   type AetheriaFinishId,
 } from '../game/aetheriaV01';
 import { SEASON_LABELS, TIME_PERIOD_LABELS, WEATHER_LABELS } from '../game/timeWeather';
@@ -63,6 +85,7 @@ import { BUS_STOPS } from '../game/vehicles';
 import { MobileJoystick } from './MobileJoystick';
 import { CompanionSpeechBanner } from './CompanionBar';
 import { DinoSanctuaryPanel } from './DinoSanctuaryPanel';
+import type { DinoTourVehicleId } from '../game/dinoIslandTour';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -168,13 +191,19 @@ interface GameHudProps {
   onSetTrainDriverNotch: (notch: -1 | 0 | 1 | 2 | 3) => void;
   onJumpTrainSection: (section: 'surface' | 'elevated' | 'sky_bridge' | 'subway') => void;
   onCallTrainToPlayer?: () => void;
+  onOpenUndergroundHub?: () => void;
+  onSwitchUndergroundPreset?: (vehicleId: string) => void;
   onExitUndergroundRoad?: () => void;
   onBoardSubmarine: () => void;
   onSetSwimDiveHold: (delta: -1 | 0 | 1) => void;
   onToggleAetheriaFlight: () => void;
+  onToggleAetheriaSubmarine?: () => void;
   onToggleAetheriaDoors: () => void;
   onSetAetheriaFinish: (finish: AetheriaFinishId) => void;
   onToggleAetheriaColorCycle: () => void;
+  onSetAetheriaTopSpeed?: (kmh: number) => void;
+  onAdjustAetheriaTopSpeed?: (deltaKmh: number) => void;
+  onToggleAetheriaUnlimitedSpeed?: () => void;
   onExitAetheriaV01: () => void;
   onStopSnowmanRescue: () => void;
   onSetSnowmanRescueEnabled: (enabled: boolean) => void;
@@ -187,10 +216,37 @@ interface GameHudProps {
   onCloseDinoSanctuaryInspector?: () => void;
   onResetDinoSanctuary?: () => void;
   onRefreshPopulation?: () => void;
+  onRebalanceDinoWildlife?: () => void;
+  onBoardDinoTour?: (vehicleId: DinoTourVehicleId) => void;
+  onStartRidingExploringDinoIsland?: () => void;
+  onExitDinoTour?: () => void;
   onToggleDinosaurGate?: () => void;
   onGoToNorthWaterBridge?: () => void;
   onTriggerDinoSanctuaryWave?: () => void;
   onSetDinoSanctuaryWavesEnabled?: (enabled: boolean) => void;
+  onOpenCreatorStudio?: () => void;
+  onTeleportGrandPrix?: (spawnRacer?: boolean) => void;
+  onResetGrandPrix?: () => void;
+  onTeleportVoxelSky?: () => void;
+  onSelectVoxelMaterial?: (id: VoxelMaterialId) => void;
+  onPlaceVoxel?: () => void;
+  onRemoveVoxel?: () => void;
+  onBuildVoxelPreset?: (presetId: VoxelPresetId) => void;
+  onResetVoxels?: () => void;
+  onTeleportCanalDistrict?: () => void;
+  onSetCanalCamera?: (camId: CanalInspectionCameraId) => void;
+  onUpdateCanalConfig?: (partial: Partial<CanalDistrictConfig>) => void;
+  onResetCanalConfig?: () => void;
+  onTeleportWildlifeIsland?: (landmarkId?: WildlifeIslandLandmarkId) => void;
+}
+
+function formatLapTime(sec: number | null): string {
+  if (sec === null || !Number.isFinite(sec) || sec <= 0) return '--:--.--';
+  const mins = Math.floor(sec / 60);
+  const rem = sec - mins * 60;
+  const whole = Math.floor(rem);
+  const centis = Math.floor((rem - whole) * 100);
+  return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
 }
 
 function formatBoardingStatus(status: TrainBoardingStatus): string {
@@ -319,13 +375,19 @@ export const GameHud: React.FC<GameHudProps> = ({
   onSetTrainDriverNotch,
   onJumpTrainSection,
   onCallTrainToPlayer,
+  onOpenUndergroundHub,
+  onSwitchUndergroundPreset,
   onExitUndergroundRoad,
   onBoardSubmarine,
   onSetSwimDiveHold,
   onToggleAetheriaFlight,
+  onToggleAetheriaSubmarine,
   onToggleAetheriaDoors,
   onSetAetheriaFinish,
   onToggleAetheriaColorCycle,
+  onSetAetheriaTopSpeed,
+  onAdjustAetheriaTopSpeed,
+  onToggleAetheriaUnlimitedSpeed,
   onExitAetheriaV01,
   onStopSnowmanRescue,
   onSetSnowmanRescueEnabled,
@@ -338,11 +400,30 @@ export const GameHud: React.FC<GameHudProps> = ({
   onCloseDinoSanctuaryInspector,
   onResetDinoSanctuary,
   onRefreshPopulation,
+  onRebalanceDinoWildlife,
+  onBoardDinoTour,
+  onStartRidingExploringDinoIsland,
+  onExitDinoTour,
   onToggleDinosaurGate,
   onGoToNorthWaterBridge,
   onTriggerDinoSanctuaryWave,
   onSetDinoSanctuaryWavesEnabled,
+  onOpenCreatorStudio,
+  onTeleportGrandPrix,
+  onResetGrandPrix,
+  onTeleportVoxelSky,
+  onSelectVoxelMaterial,
+  onPlaceVoxel,
+  onRemoveVoxel,
+  onBuildVoxelPreset,
+  onResetVoxels,
+  onTeleportCanalDistrict,
+  onSetCanalCamera,
+  onUpdateCanalConfig,
+  onResetCanalConfig,
+  onTeleportWildlifeIsland,
 }) => {
+  const [canalTuneOpen, setCanalTuneOpen] = React.useState(false);
   const periodLabel = TIME_PERIOD_LABELS[hud.period].name;
   const weatherLabel = WEATHER_LABELS[hud.weather].name;
   const seasonLabel = SEASON_LABELS[hud.season].name;
@@ -372,6 +453,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const isFlyingOrangeHeli = hud.activeVehicle === 'orange_heli';
   const isDrivingBatmobile = hud.activeVehicle === 'batmobile';
   const isDrivingAetheriaV01 = hud.activeVehicle === 'aetheria_v01';
+  const [customAetheriaSpeed, setCustomAetheriaSpeed] = React.useState('1000');
   const isDrivingVaultCar = hud.activeVehicle === 'vault_car';
   const isFlyingAirliner = hud.activeVehicle === 'airliner';
   const isDrivingSafariJeep = hud.activeVehicle === 'safari_jeep';
@@ -453,7 +535,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Top Perimeter Row */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3">
         {/* Top-Left: Editorial Location, Tamil Script, Season & Time */}
-        <div className="min-w-0 max-w-full sm:max-w-[300px] md:max-w-[350px] lg:max-w-[440px] xl:max-w-[520px] w-fit shrink overflow-hidden rounded-lg bg-[#161124]/82 border border-[#F5E8DC]/18 px-3 py-1.5">
+        <div className="shrink-0 min-w-[232px] sm:min-w-[256px] max-w-full sm:max-w-[300px] md:max-w-[340px] lg:max-w-[420px] xl:max-w-[500px] w-fit overflow-hidden rounded-lg bg-[#161124]/82 border border-[#F5E8DC]/18 px-3 py-1.5">
           <div className="flex items-baseline gap-2 min-w-0 max-w-full overflow-hidden text-shadow-soft">
             <h1 className="font-display text-sm sm:text-base md:text-lg font-semibold tracking-wide text-[#FAF5EF] truncate min-w-0">
               {hud.location.name}
@@ -524,6 +606,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 onResetDinoSanctuary && (
                   <DinoSanctuaryPanel
                     sanctuary={hud.dinoSanctuary}
+                    dinoTour={hud.dinoTour}
                     nearestGateName={hud.dinosaurIsland.nearestGateName}
                     nearestGateOpen={hud.dinosaurIsland.nearestGateOpenProgress > 0.5}
                     onSpawnSpecies={onSpawnDinoSanctuarySpecies}
@@ -535,6 +618,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                     onCloseInspector={onCloseDinoSanctuaryInspector}
                     onResetSanctuary={onResetDinoSanctuary}
                     onRefreshPopulation={onRefreshPopulation}
+                    onRebalanceWildlife={onRebalanceDinoWildlife}
+                    onBoardDinoTour={onBoardDinoTour}
+                    onStartRidingExploringDinoIsland={onStartRidingExploringDinoIsland}
+                    onExitDinoTour={onExitDinoTour}
                     onToggleGate={onToggleDinosaurGate}
                     onGoToNorthBridge={onGoToNorthWaterBridge}
                     onTriggerWave={onTriggerDinoSanctuaryWave}
@@ -780,10 +867,11 @@ export const GameHud: React.FC<GameHudProps> = ({
           {hud.inUndergroundRoad && (
             <div
               data-testid="hud-underground-road-bar"
-              className="mt-1.5 pointer-events-auto flex flex-wrap items-center gap-2 pt-1.5 border-t border-emerald-300/35 text-[11px]"
+              className="mt-1.5 pointer-events-auto flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-amber-400/40 text-[11px]"
             >
-              <span className="font-semibold text-emerald-200">
-                Underground Path (
+              <span className="inline-flex items-center gap-1 font-bold text-amber-200">
+                <Layers className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                Underground Boulevard (
                 {hud.undergroundRoadMode === 'rail'
                   ? 'Steel Rail'
                   : hud.undergroundRoadMode === 'air'
@@ -791,13 +879,55 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : 'Roadway'}
                 ) · Near {hud.undergroundRoadHubName ?? 'Central Hub'}
               </span>
+              {onSwitchUndergroundPreset && (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-ug-mode-car-btn"
+                    onClick={handleUtilityClick(() => onSwitchUndergroundPreset('safari_jeep'))}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-amber-300/35 text-amber-100 font-semibold text-[10px] cursor-pointer"
+                  >
+                    Car
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-ug-mode-train-btn"
+                    onClick={handleUtilityClick(() => onSwitchUndergroundPreset('train'))}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-emerald-300/35 text-emerald-100 font-semibold text-[10px] cursor-pointer"
+                  >
+                    DL-402 Rail
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="hud-ug-mode-air-btn"
+                    onClick={handleUtilityClick(() => onSwitchUndergroundPreset('aetheria_v01'))}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-sky-300/35 text-sky-100 font-semibold text-[10px] cursor-pointer"
+                  >
+                    Air
+                  </button>
+                </>
+              )}
+              {onOpenUndergroundHub && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="hud-open-underground-hub-inline-btn"
+                  onClick={handleUtilityClick(onOpenUndergroundHub)}
+                  className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-[10px] cursor-pointer"
+                >
+                  Underground Map
+                </button>
+              )}
               {onExitUndergroundRoad && (
                 <button
                   type="button"
                   tabIndex={-1}
                   data-testid="hud-exit-underground-road-btn"
                   onClick={handleUtilityClick(onExitUndergroundRoad)}
-                  className="px-2 py-0.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-[10px] cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-[10px] cursor-pointer"
                 >
                   Exit to Surface
                 </button>
@@ -1108,10 +1238,183 @@ export const GameHud: React.FC<GameHudProps> = ({
               </button>
             </div>
           )}
+          {hud.grandPrix.onIsland && (
+            <div
+              data-testid="grand-prix-hud"
+              className="mt-1.5 pointer-events-auto pt-1.5 border-t border-amber-400/35 space-y-1.5 text-[11px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                  <Flag className="w-3.5 h-3.5 shrink-0" />
+                  Vega Grand Prix · Lap {hud.grandPrix.lapCount + 1}
+                </span>
+                <span className="font-mono-tabular font-semibold text-[#FCE2C8]">
+                  CP {hud.grandPrix.nextCheckpointIndex}/{hud.grandPrix.totalCheckpoints}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-tabular text-[11px] text-[#F2E5DC]">
+                <span>
+                  Time: <strong className="text-amber-200">{formatLapTime(hud.grandPrix.currentLapSec)}</strong>
+                </span>
+                <span>
+                  Best: <strong className="text-emerald-300">{formatLapTime(hud.grandPrix.bestLapSec)}</strong>
+                </span>
+                <span>
+                  Stunts: <strong className="text-cyan-200">{hud.grandPrix.stuntScore}</strong>
+                </span>
+                {hud.grandPrix.boostActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-bold text-[10px]">
+                    NITRO
+                  </span>
+                )}
+              </div>
+              {hud.grandPrix.ongoingRace && (
+                <div
+                  data-testid="vega-gp-ongoing-race"
+                  className="rounded bg-[#1b1530] border border-amber-400/30 px-2 py-1 text-[10px] text-amber-100 space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold">
+                    <span className="text-emerald-300">
+                      LIVE RACE · {hud.grandPrix.ongoingRace.activeCarCount} Cars · Lap{' '}
+                      {hud.grandPrix.ongoingRace.currentRaceLap}
+                    </span>
+                    <span className="text-amber-200 font-mono-tabular">
+                      {hud.grandPrix.ongoingRace.cheeringCrowdCount} Fans &amp; Explorers
+                    </span>
+                  </div>
+                  <div className="text-[#F5E7DA] truncate">
+                    P1: <strong>{hud.grandPrix.ongoingRace.leaderName}</strong> (
+                    {hud.grandPrix.ongoingRace.topSpeedKmh} km/h) · P2:{' '}
+                    {hud.grandPrix.ongoingRace.runnerUpName}
+                  </div>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onTeleportGrandPrix && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="gp-spawn-racer-btn"
+                    onClick={handleUtilityClick(() => onTeleportGrandPrix(true))}
+                    className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-[10px] cursor-pointer"
+                  >
+                    Spawn Racer
+                  </button>
+                )}
+                {onResetGrandPrix && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="gp-reset-lap-btn"
+                    onClick={handleUtilityClick(onResetGrandPrix)}
+                    className="px-2.5 py-1 rounded bg-[#2B2245] hover:bg-[#3A2E5C] border border-[#F5D6C0]/25 text-[#FAF5EF] font-semibold text-[10px] cursor-pointer"
+                  >
+                    Reset Lap
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {hud.voxelSky.nearSkyLiftPier && !hud.voxelSky.onSkyIsles && onTeleportVoxelSky && (
+            <div
+              data-testid="voxel-sky-lift-hud"
+              className="mt-1.5 pointer-events-auto flex flex-wrap items-center gap-2 pt-1.5 border-t border-cyan-300/35 text-[11px]"
+            >
+              <span className="inline-flex items-center gap-1 font-semibold text-cyan-200">
+                <Box className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                Vaanam Sky Lift Pier
+              </span>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="voxel-sky-lift-btn"
+                onClick={handleUtilityClick(onTeleportVoxelSky)}
+                className="px-2.5 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-[10px] cursor-pointer"
+              >
+                Ascend to Sky Isles (+34m)
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Top-Right: Crisp 44px Utility Strip (Heroes & Vehicles inside Mobile Phone [P]) */}
-        <div className="pointer-events-auto shrink-0 flex flex-wrap items-center justify-end gap-1.5">
+        <div className="pointer-events-auto min-w-0 flex-1 flex flex-wrap items-center justify-end gap-1.5">
+          {onOpenCreatorStudio && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-creator-studio-btn"
+              aria-label="Open 3D Creator Studio (K)"
+              title="3D Creator Studio — AI Blueprints & .GLB Import (K)"
+              onClick={handleUtilityClick(onOpenCreatorStudio)}
+              className="min-h-[44px] h-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-md bg-[#2A1E3D] hover:bg-[#3A2B54] border border-[#F4BE98]/45 text-[#FCE2C8] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Wand2 className="w-4 h-4 text-[#F4BE98] shrink-0" />
+              <span className="hidden md:inline">Studio</span>
+              {hud.creatorCount > 0 && (
+                <span className="font-mono-tabular text-[10px] px-1 py-0.5 rounded bg-[#F4BE98] text-[#1D162E] font-bold">
+                  {hud.creatorCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {onOpenUndergroundHub && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-underground-hub-btn"
+              aria-label="Open Underground Transit & Tunnel System"
+              title="Underground System — Open-Junction Boulevard, Metro M1, Home Vault & Crystal Caverns"
+              onClick={handleUtilityClick(onOpenUndergroundHub)}
+              className={`min-h-[44px] h-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                hud.inUndergroundRoad || hud.inUndergroundMetro || hud.inUndergroundCave || hud.homeVault.inVault
+                  ? 'bg-amber-400 border-amber-200 text-slate-950'
+                  : 'bg-[#1a1f32] hover:bg-[#242c47] border-amber-400/50 text-amber-100'
+              }`}
+            >
+              <Layers className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Underground</span>
+            </button>
+          )}
+
+          {onTeleportCanalDistrict && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-canal-district-btn"
+              aria-label="Visit Sakura Horikawa Japanese Railway & Canal District"
+              title="Sakura Horikawa Japanese Railway + Waterway Canal District"
+              onClick={handleUtilityClick(onTeleportCanalDistrict)}
+              className={`min-h-[44px] h-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                hud.canalDistrict.inDistrict
+                  ? 'bg-[#F472B6] border-[#FBCFE8] text-[#1A1020]'
+                  : 'bg-[#2B1B2E] hover:bg-[#3D2542] border-[#F9A8D4]/45 text-[#FCE7F3]'
+              }`}
+            >
+              <Waves className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Canal</span>
+            </button>
+          )}
+
+          {onTeleportWildlifeIsland && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-wildlife-island-btn"
+              aria-label="Visit Vana Wildlife Adventure Island"
+              title="Vana Wildlife Sanctuary Island — Separate Safari Island with 14 Living Wildlife Species"
+              onClick={handleUtilityClick(() => onTeleportWildlifeIsland('camp'))}
+              className={`min-h-[44px] h-11 px-2.5 sm:px-3 flex items-center justify-center gap-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                hud.wildlifeIsland.onIsland
+                  ? 'bg-[#22C55E] border-[#BBF7D0] text-[#052E16]'
+                  : 'bg-[#122B1E] hover:bg-[#193D2A] border-emerald-400/45 text-emerald-100'
+              }`}
+            >
+              <Binoculars className="w-4 h-4 shrink-0" />
+              <span className="hidden md:inline">Wildlife</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1145,16 +1448,17 @@ export const GameHud: React.FC<GameHudProps> = ({
           <button
             type="button"
             tabIndex={-1}
+            data-testid="hud-giant-toggle-btn"
             aria-label={
               hud.iceland.isGiant
-                ? 'Switch to Small Form (1.68m)'
-                : 'Switch to Giant Form (23.5m)'
+                ? 'Switch to Small Form (1.68m) (I)'
+                : 'Switch to Giant Form (23.5m) (I)'
             }
             aria-pressed={hud.iceland.isGiant}
             title={
               hud.iceland.isGiant
-                ? 'Currently Giant (23.5m) — Click to become Small (1.68m)'
-                : 'Currently Small (1.68m) — Click to become Giant (23.5m)'
+                ? 'Currently Giant (23.5m) — Press [I] or click to become Small (1.68m)'
+                : 'Currently Small (1.68m) — Press [I] or click to become Giant (23.5m)'
             }
             onClick={handleUtilityClick(onToggleGiantSmall)}
             className={`min-h-[44px] h-11 px-2.5 flex items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
@@ -1165,7 +1469,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           >
             <Compass className="w-4 h-4 shrink-0" />
             <span className="hidden xl:inline">
-              {hud.iceland.isGiant ? 'Small' : 'Giant'}
+              {hud.iceland.isGiant ? 'Small [I]' : 'Giant [I]'}
             </span>
           </button>
 
@@ -1180,7 +1484,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               className="flex min-h-[44px] h-11 px-2.5 items-center justify-center gap-1.5 rounded-md bg-[#12261D]/92 border border-emerald-400/45 text-emerald-100 hover:bg-[#1B382B] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-4 h-4 text-emerald-300 shrink-0" />
-              <span className="hidden xl:inline">Refresh Population</span>
+              <span className="hidden 2xl:inline">Refresh</span>
             </button>
           )}
 
@@ -1193,7 +1497,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             className="hidden sm:flex min-h-[44px] h-11 px-2.5 items-center justify-center gap-1.5 rounded-md bg-[#191429]/86 border border-[#F4BE98]/32 text-[#FCE2C8] hover:bg-[#271F3F]/92 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             <Clock className="w-4 h-4 text-[#F4BE98] shrink-0" />
-            <span className="hidden xl:inline">Timings</span>
+            <span className="hidden 2xl:inline">Timings</span>
           </button>
 
           <button
@@ -1328,8 +1632,365 @@ export const GameHud: React.FC<GameHudProps> = ({
               {showJoystick && <MobileJoystick onMove={onJoystickMove} />}
             </div>
 
-            {/* Bottom-Center: Interact Prompt / Realistic Train PID / Bus / Boat Bar */}
+            {/* Bottom-Center: Interact Prompt / Realistic Train PID / Bus / Boat Bar / Voxel Builder / Canal Inspector */}
             <div className="flex-1 flex flex-col items-center gap-2 min-w-0">
+              {hud.canalDistrict.inDistrict && (
+                <div
+                  data-testid="canal-inspector-dock"
+                  className="pointer-events-auto w-full max-w-2xl rounded-lg bg-[#161124]/94 border border-pink-300/40 px-3 py-2 text-xs text-[#FAF5EF] shadow-xl space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Waves className="w-3.5 h-3.5 text-pink-300 shrink-0" />
+                      <span className="font-semibold text-pink-100 truncate">
+                        桜堀川運河 · Sakura Horikawa Canal
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        data-testid="canal-train-status"
+                        className="font-mono-tabular text-[11px] text-emerald-200"
+                      >
+                        <TrainFront className="w-3 h-3 inline mr-1 -mt-0.5 text-emerald-300" />
+                        {hud.canalDistrict.trainStatus} · {Math.round(hud.canalDistrict.trainSpeedKmh)} km/h
+                      </span>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-testid="canal-tune-toggle"
+                        aria-expanded={canalTuneOpen}
+                        onClick={handleUtilityClick(() => setCanalTuneOpen((v) => !v))}
+                        className={`min-h-[30px] px-2.5 py-1 rounded border text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                          canalTuneOpen
+                            ? 'bg-pink-300 border-pink-100 text-[#1D1226]'
+                            : 'bg-[#261D3B] hover:bg-[#352950] border-pink-300/35 text-pink-100'
+                        }`}
+                      >
+                        <Wrench className="w-3 h-3 shrink-0" />
+                        <span>Tune</span>
+                        {canalTuneOpen ? (
+                          <ChevronDown className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <ChevronUp className="w-3 h-3 shrink-0" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Canal Inspection Cameras"
+                  >
+                    {CANAL_INSPECTION_CAMERAS.map((cam) => {
+                      const active = hud.canalDistrict.activeCamera === cam.id;
+                      return (
+                        <button
+                          key={cam.id}
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`canal-cam-${cam.id}`}
+                          aria-pressed={active}
+                          title={cam.description}
+                          onClick={handleUtilityClick(() => onSetCanalCamera?.(cam.id))}
+                          className={`min-h-[32px] px-2.5 py-1 rounded border text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#F4BE98] border-[#FCE4D0] text-[#1D162E]'
+                              : 'bg-[#211A34] hover:bg-[#2F2548] border-[#F5D6C0]/25 text-[#EFE6DE]'
+                          }`}
+                        >
+                          <Camera className="w-3 h-3 shrink-0" />
+                          <span>{cam.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {canalTuneOpen && (
+                    <div
+                      data-testid="canal-tune-drawer"
+                      className="pt-2 border-t border-pink-300/25 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]"
+                    >
+                      <label className="flex flex-col gap-1">
+                        <span className="flex items-center justify-between text-[#EADDD4]">
+                          <span>Canal Width</span>
+                          <strong className="font-mono-tabular text-pink-200">
+                            {hud.canalDistrict.config.waterWidth.toFixed(1)}m
+                          </strong>
+                        </span>
+                        <input
+                          type="range"
+                          data-testid="canal-slider-waterWidth"
+                          min={5.2}
+                          max={10.5}
+                          step={0.1}
+                          value={hud.canalDistrict.config.waterWidth}
+                          onChange={(e) =>
+                            onUpdateCanalConfig?.({ waterWidth: Number(e.target.value) })
+                          }
+                          className="accent-pink-400 cursor-pointer"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="flex items-center justify-between text-[#EADDD4]">
+                          <span>Wall Height</span>
+                          <strong className="font-mono-tabular text-pink-200">
+                            {hud.canalDistrict.config.wallHeight.toFixed(1)}m
+                          </strong>
+                        </span>
+                        <input
+                          type="range"
+                          data-testid="canal-slider-wallHeight"
+                          min={2.8}
+                          max={5.0}
+                          step={0.1}
+                          value={hud.canalDistrict.config.wallHeight}
+                          onChange={(e) =>
+                            onUpdateCanalConfig?.({ wallHeight: Number(e.target.value) })
+                          }
+                          className="accent-pink-400 cursor-pointer"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1">
+                        <span className="flex items-center justify-between text-[#EADDD4]">
+                          <span>Wall Batter</span>
+                          <strong className="font-mono-tabular text-pink-200">
+                            {hud.canalDistrict.config.wallBatter.toFixed(2)}m
+                          </strong>
+                        </span>
+                        <input
+                          type="range"
+                          data-testid="canal-slider-wallBatter"
+                          min={0.15}
+                          max={1.1}
+                          step={0.05}
+                          value={hud.canalDistrict.config.wallBatter}
+                          onChange={(e) =>
+                            onUpdateCanalConfig?.({ wallBatter: Number(e.target.value) })
+                          }
+                          className="accent-pink-400 cursor-pointer"
+                        />
+                      </label>
+                      <div className="flex flex-col justify-between gap-1">
+                        <label className="flex flex-col gap-1">
+                          <span className="flex items-center justify-between text-[#EADDD4]">
+                            <span>Water Depth</span>
+                            <strong className="font-mono-tabular text-pink-200">
+                              {hud.canalDistrict.config.waterDepth.toFixed(1)}m
+                            </strong>
+                          </span>
+                          <input
+                            type="range"
+                            data-testid="canal-slider-waterDepth"
+                            min={0.8}
+                            max={2.4}
+                            step={0.1}
+                            value={hud.canalDistrict.config.waterDepth}
+                            onChange={(e) =>
+                              onUpdateCanalConfig?.({ waterDepth: Number(e.target.value) })
+                            }
+                            className="accent-pink-400 cursor-pointer"
+                          />
+                        </label>
+                        {onResetCanalConfig && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-testid="canal-reset-btn"
+                            onClick={handleUtilityClick(onResetCanalConfig)}
+                            className="mt-0.5 px-2 py-1 rounded bg-[#2B2245] hover:bg-[#3A2E5C] border border-pink-300/30 text-pink-100 text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset Proportions</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hud.wildlifeIsland.onIsland && (
+                <div
+                  data-testid="wildlife-island-dock"
+                  className="pointer-events-auto w-full max-w-2xl rounded-lg bg-[#102218]/94 border border-emerald-400/45 px-3 py-2 text-xs text-[#ECFDF5] shadow-xl space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Binoculars className="w-4 h-4 text-emerald-300 shrink-0" />
+                      <span className="font-semibold text-emerald-100 truncate">
+                        Vana Wildlife Island
+                      </span>
+                      <span className="font-mono-tabular text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-emerald-200">
+                        {hud.wildlifeIsland.discoveredCount}/{hud.wildlifeIsland.totalSpecies} Species
+                      </span>
+                    </div>
+                    {hud.wildlifeIsland.nearestSpeciesName && (
+                      <div className="text-[11px] text-emerald-200/90 truncate">
+                        Nearby:{' '}
+                        <span className="font-semibold text-amber-200">
+                          {hud.wildlifeIsland.nearestSpeciesName}
+                        </span>
+                        {hud.wildlifeIsland.nearestBehavior && (
+                          <span className="text-emerald-300/80">
+                            {' '}
+                            · {hud.wildlifeIsland.nearestBehavior}
+                          </span>
+                        )}
+                        {hud.wildlifeIsland.nearestDistanceM !== null && (
+                          <span className="font-mono-tabular text-emerald-300/75">
+                            {' '}
+                            ({hud.wildlifeIsland.nearestDistanceM}m)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {hud.wildlifeIsland.migration && (
+                    <div
+                      data-testid="wildlife-island-migration-banner"
+                      className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded bg-[#0A1A12] border border-emerald-400/30 text-[11px] text-emerald-100"
+                    >
+                      <span className="font-semibold text-amber-200">
+                        {hud.wildlifeIsland.migration.headline} · {hud.wildlifeIsland.migration.weatherModifierLabel}
+                      </span>
+                      <span className="text-emerald-200/85">
+                        {hud.wildlifeIsland.migration.detail}
+                      </span>
+                    </div>
+                  )}
+                  {onTeleportWildlifeIsland && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {WILDLIFE_ISLAND_LANDMARKS.map((lm) => (
+                        <button
+                          key={lm.id}
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`wildlife-jump-${lm.id}`}
+                          onClick={handleUtilityClick(() => onTeleportWildlifeIsland(lm.id))}
+                          className="px-2 py-1 rounded bg-[#183325] hover:bg-[#214532] border border-emerald-400/30 text-[11px] font-medium text-emerald-100 transition-colors cursor-pointer"
+                        >
+                          {lm.shortName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hud.voxelSky.onSkyIsles && (
+                <div
+                  data-testid="voxel-builder-hud"
+                  className="pointer-events-auto w-full max-w-2xl rounded-lg bg-[#161124]/94 border border-cyan-300/38 px-3 py-2 text-xs text-[#FAF5EF] shadow-xl space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-cyan-200">
+                      <Hammer className="w-3.5 h-3.5 shrink-0" />
+                      <span>Vaanam Voxel Builder</span>
+                    </div>
+                    <div className="flex items-center gap-3 font-mono-tabular text-[11px]">
+                      <span data-testid="voxel-block-count" className="text-[#FCE2C8]">
+                        Blocks {hud.voxelSky.placedBlockCount}/{MAX_PLAYER_VOXELS}
+                      </span>
+                      <span data-testid="voxel-ring-count" className="text-amber-300">
+                        Sky Rings {hud.voxelSky.ringsCollected}/{hud.voxelSky.totalRings}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 flex-wrap" role="group" aria-label="Voxel Material Palette">
+                      {VOXEL_PALETTE.map((mat) => {
+                        const selected = hud.voxelSky.selectedMaterial === mat.id;
+                        return (
+                          <button
+                            key={mat.id}
+                            type="button"
+                            tabIndex={-1}
+                            data-testid={`voxel-mat-${mat.id}`}
+                            title={mat.name}
+                            aria-label={mat.name}
+                            aria-pressed={selected}
+                            onClick={handleUtilityClick(() => onSelectVoxelMaterial?.(mat.id))}
+                            className={`w-7 h-7 rounded border-2 transition-transform cursor-pointer ${
+                              selected
+                                ? 'border-white scale-110'
+                                : 'border-white/25 hover:border-white/65'
+                            }`}
+                            style={{ backgroundColor: mat.cssHex }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {onPlaceVoxel && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid="voxel-place-btn"
+                          onClick={handleUtilityClick(onPlaceVoxel)}
+                          className="min-h-[34px] px-2.5 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-[11px] cursor-pointer"
+                        >
+                          Place [B]
+                        </button>
+                      )}
+                      {onRemoveVoxel && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid="voxel-break-btn"
+                          onClick={handleUtilityClick(onRemoveVoxel)}
+                          className="min-h-[34px] px-2.5 py-1 rounded bg-[#2B2245] hover:bg-[#3A2E5C] border border-[#F5D6C0]/25 text-[#FAF5EF] font-semibold text-[11px] cursor-pointer"
+                        >
+                          Break
+                        </button>
+                      )}
+                      {onBuildVoxelPreset && (
+                        <>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-testid="voxel-preset-pagoda"
+                            onClick={handleUtilityClick(() => onBuildVoxelPreset('sky_pagoda'))}
+                            className="min-h-[34px] px-2 py-1 rounded bg-[#231D3A] hover:bg-[#322952] border border-amber-300/35 text-amber-200 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Pagoda
+                          </button>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-testid="voxel-preset-bridge"
+                            onClick={handleUtilityClick(() => onBuildVoxelPreset('crystal_bridge'))}
+                            className="min-h-[34px] px-2 py-1 rounded bg-[#231D3A] hover:bg-[#322952] border border-cyan-300/35 text-cyan-200 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Bridge
+                          </button>
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            data-testid="voxel-preset-tower"
+                            onClick={handleUtilityClick(() => onBuildVoxelPreset('watchtower'))}
+                            className="min-h-[34px] px-2 py-1 rounded bg-[#231D3A] hover:bg-[#322952] border border-emerald-300/35 text-emerald-200 font-semibold text-[11px] cursor-pointer"
+                          >
+                            Tower
+                          </button>
+                        </>
+                      )}
+                      {onResetVoxels && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid="voxel-reset-btn"
+                          title="Reset Voxel Sanctuary"
+                          onClick={handleUtilityClick(onResetVoxels)}
+                          className="min-h-[34px] px-2 py-1 rounded bg-rose-950 hover:bg-rose-900 border border-rose-400/40 text-rose-100 text-[11px] cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
               {hud.activeVehicle === 'train' ? (
                 <div className="pointer-events-auto w-full max-w-3xl rounded-lg bg-[#191429]/92 border border-[#F4C29F]/32 px-3.5 py-2.5 text-xs sm:text-sm text-[#FAF5EF] shadow-xl space-y-2">
                   {/* Top Row: Live Passenger Information Display */}
@@ -2101,16 +2762,30 @@ export const GameHud: React.FC<GameHudProps> = ({
                       {hud.aetheriaV01.speedKmh} km/h
                     </span>
                     <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-slate-800 text-sky-200">
-                      ALT {hud.aetheriaV01.altitudeM.toFixed(1)}m
+                      {hud.aetheriaV01.mode === 'submarine' || hud.aetheriaV01.submerged
+                        ? `DEPTH ${(hud.aetheriaV01.depthM ?? 0).toFixed(1)}m`
+                        : `ALT ${hud.aetheriaV01.altitudeM.toFixed(1)}m`}
                     </span>
-                    <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-slate-800 text-emerald-300">
-                      {hud.aetheriaV01.mode === 'flight'
-                        ? `VTOL ${Math.round(hud.aetheriaV01.propulsionPower * 100)}%`
-                        : hud.aetheriaV01.mode === 'transforming_to_flight'
-                          ? 'DEPLOYING WINGS'
-                          : hud.aetheriaV01.mode === 'transforming_to_ground'
-                            ? 'LANDING GEAR'
-                            : 'HYPERDRIVE'}
+                    <span
+                      className={`font-mono-tabular px-1.5 py-0.5 rounded ${
+                        hud.aetheriaV01.mode === 'submarine'
+                          ? 'bg-teal-500/25 border border-teal-300/60 text-teal-200 font-semibold'
+                          : hud.aetheriaV01.onWater && hud.aetheriaV01.mode === 'ground'
+                            ? 'bg-cyan-500/25 border border-cyan-300/50 text-cyan-200 font-semibold'
+                            : 'bg-slate-800 text-emerald-300'
+                      }`}
+                    >
+                      {hud.aetheriaV01.mode === 'submarine'
+                        ? 'SUBMARINE DIVE'
+                        : hud.aetheriaV01.mode === 'flight'
+                          ? `VTOL ${Math.round(hud.aetheriaV01.propulsionPower * 100)}%`
+                          : hud.aetheriaV01.mode === 'transforming_to_flight'
+                            ? 'DEPLOYING WINGS'
+                            : hud.aetheriaV01.mode === 'transforming_to_ground'
+                              ? 'LANDING GEAR'
+                              : hud.aetheriaV01.onWater
+                                ? 'WATER HYDRO-SKIM'
+                                : 'GROUND HYPERCAR'}
                     </span>
                     {hud.aetheriaV01.boostActive && (
                       <span className="px-1.5 py-0.5 rounded bg-cyan-400 text-slate-950 font-semibold text-[10px]">
@@ -2135,6 +2810,23 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'Ground Mode [F]'
                       : 'VTOL Flight [F]'}
                   </button>
+                  {onToggleAetheriaSubmarine && (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="aetheria-submarine-btn"
+                      onClick={handleUtilityClick(onToggleAetheriaSubmarine)}
+                      className={`px-2.5 py-1 rounded border text-[11px] font-semibold cursor-pointer ${
+                        hud.aetheriaV01.mode === 'submarine'
+                          ? 'bg-teal-400 border-teal-100 text-slate-950'
+                          : 'bg-slate-800/95 border-teal-400/55 text-teal-100 hover:bg-slate-700'
+                      }`}
+                    >
+                      {hud.aetheriaV01.mode === 'submarine'
+                        ? 'Surface [B]'
+                        : 'Submarine Dive [B]'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     tabIndex={-1}
@@ -2148,7 +2840,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     Doors [O]
                   </button>
-                  {hud.aetheriaV01.mode === 'flight' && (
+                  {(hud.aetheriaV01.mode === 'flight' ||
+                    hud.aetheriaV01.mode === 'submarine') && (
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
@@ -2159,7 +2852,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                         className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-400/40 text-cyan-200 text-[11px] cursor-pointer"
                       >
                         <ArrowUp className="w-3 h-3" />
-                        <span>Up</span>
+                        <span>{hud.aetheriaV01.mode === 'submarine' ? 'Rise' : 'Up'}</span>
                       </button>
                       <button
                         type="button"
@@ -2170,7 +2863,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                         className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-400/40 text-cyan-200 text-[11px] cursor-pointer"
                       >
                         <ArrowDown className="w-3 h-3" />
-                        <span>Down</span>
+                        <span>{hud.aetheriaV01.mode === 'submarine' ? 'Dive' : 'Down'}</span>
                       </button>
                     </div>
                   )}
@@ -2249,6 +2942,107 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     Exit [E]
                   </button>
+                  {/* Player-Settable Top Speed & Unlimited Speed Bar */}
+                  <div
+                    data-testid="aetheria-speed-controls"
+                    className="w-full flex flex-wrap items-center justify-center gap-1.5 pt-1.5 mt-0.5 border-t border-cyan-400/25 text-[10px]"
+                  >
+                    <span className="font-mono-tabular font-semibold text-cyan-200 px-1.5 py-0.5 rounded bg-slate-900 border border-cyan-400/35">
+                      {hud.aetheriaV01.unlimitedSpeed
+                        ? 'MAX ∞ UNLIMITED'
+                        : `MAX ${(hud.aetheriaV01.topSpeedKmh ?? 320).toLocaleString()} km/h`}
+                    </span>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="aetheria-speed-dec-btn"
+                      onClick={handleUtilityClick(() => onAdjustAetheriaTopSpeed?.(-100))}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold cursor-pointer"
+                    >
+                      −100
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="aetheria-speed-inc-btn"
+                      onClick={handleUtilityClick(() => onAdjustAetheriaTopSpeed?.(100))}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-400/45 text-cyan-100 font-semibold cursor-pointer"
+                    >
+                      +100
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="aetheria-speed-inc500-btn"
+                      onClick={handleUtilityClick(() => onAdjustAetheriaTopSpeed?.(500))}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-cyan-400/45 text-cyan-200 font-semibold cursor-pointer"
+                    >
+                      +500
+                    </button>
+                    {AETHERIA_SPEED_PRESETS_KMH.map((preset) => {
+                      const active =
+                        !hud.aetheriaV01.unlimitedSpeed &&
+                        (hud.aetheriaV01.topSpeedKmh ?? 320) === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          tabIndex={-1}
+                          onClick={handleUtilityClick(() => onSetAetheriaTopSpeed?.(preset))}
+                          className={`px-1.5 py-0.5 rounded border font-mono-tabular cursor-pointer ${
+                            active
+                              ? 'bg-cyan-400 text-slate-950 border-cyan-200 font-semibold'
+                              : 'bg-slate-900/90 hover:bg-slate-800 text-slate-200 border-slate-700'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      data-testid="aetheria-unlimited-speed-btn"
+                      onClick={handleUtilityClick(() => onToggleAetheriaUnlimitedSpeed?.())}
+                      className={`px-2 py-0.5 rounded border font-semibold cursor-pointer ${
+                        hud.aetheriaV01.unlimitedSpeed
+                          ? 'bg-amber-400 text-slate-950 border-amber-200'
+                          : 'bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border-amber-400/50'
+                      }`}
+                    >
+                      ∞ Unlimited [U]
+                    </button>
+                    <form
+                      className="inline-flex items-center gap-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const parsed = Number(customAetheriaSpeed);
+                        if (Number.isFinite(parsed) && parsed >= 60) {
+                          onSetAetheriaTopSpeed?.(parsed);
+                        }
+                      }}
+                    >
+                      <input
+                        type="number"
+                        min={60}
+                        step={50}
+                        aria-label="Custom AETHERIA V-01 Top Speed (km/h)"
+                        data-testid="aetheria-custom-speed-input"
+                        value={customAetheriaSpeed}
+                        onChange={(e) => setCustomAetheriaSpeed(e.target.value)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onKeyUp={(e) => e.stopPropagation()}
+                        className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-cyan-400/45 text-cyan-100 font-mono-tabular text-[10px] focus:outline-none focus:border-cyan-300"
+                      />
+                      <button
+                        type="submit"
+                        data-testid="aetheria-custom-speed-set-btn"
+                        className="px-2 py-0.5 rounded bg-cyan-500/25 hover:bg-cyan-500/40 border border-cyan-300/60 text-cyan-100 font-semibold cursor-pointer"
+                      >
+                        Set km/h
+                      </button>
+                    </form>
+                  </div>
                 </div>
               ) : isDrivingVaultCar ? (
                 <div

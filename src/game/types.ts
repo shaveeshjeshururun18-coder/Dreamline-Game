@@ -14,6 +14,11 @@ import type { DirtBike49ccState } from './dirtBike';
 import type { HoverGliderState } from './hoverGlider';
 import type { WildlifeDiscoverySnapshot } from './wildlifeEcosystem';
 import type { DinoSanctuaryHudState } from './dinoSanctuaryCatalog';
+import type { DinoIslandTourHudState } from './dinoIslandTour';
+import type { GrandPrixRaceState } from './grandPrixIsland';
+import type { VoxelSkyIslesHudState } from './voxelSkyIsles';
+import type { CanalDistrictHudState } from './japaneseCanalDistrict';
+import type { WildlifeIslandHudState } from './wildlifeIsland';
 
 export type GameMode =
   | 'title'
@@ -33,7 +38,9 @@ export type GameMode =
   | 'exhibition_vehicle'
   | 'hero_armory'
   | 'snowman_taxi'
-  | 'wildlife_guide';
+  | 'wildlife_guide'
+  | 'creator_studio'
+  | 'underground_hub';
 
 export type SeasonType = 'spring' | 'summer' | 'autumn' | 'winter';
 
@@ -88,6 +95,7 @@ export type VehicleKind =
   | 'hover_glider'
   | 'orange_heli'
   | 'aetheria_v01'
+  | 'dino_tour'
   | 'classic_park_train';
 
 export type BoatId =
@@ -209,7 +217,9 @@ export type InteractableKind =
   | 'terrace_aircraft_lever'
   | 'aetheria_v01_drive'
   | 'classic_park_train_ride'
-  | 'classic_park_bell';
+  | 'classic_park_bell'
+  | 'creator_workshop'
+  | 'voxel_sky_lift';
 
 export interface InteractableItem {
   id: string;
@@ -575,6 +585,7 @@ export interface HudSnapshot {
   canTransferToIceland: boolean;
   dinosaurIsland: DinosaurIslandHudState;
   dinoSanctuary: DinoSanctuaryHudState;
+  dinoTour?: DinoIslandTourHudState;
   safariCarSpeedKmh: number;
   trainDriverMode: boolean;
   busDriverMode: boolean;
@@ -684,7 +695,12 @@ export interface HudSnapshot {
     boostActive: boolean;
   };
   aetheriaV01: {
-    mode: 'ground' | 'transforming_to_flight' | 'flight' | 'transforming_to_ground';
+    mode:
+      | 'ground'
+      | 'transforming_to_flight'
+      | 'flight'
+      | 'transforming_to_ground'
+      | 'submarine';
     flightMorph: number;
     doorsOpen: boolean;
     finish: 'aether' | 'obsidian' | 'sapphire' | 'crimson';
@@ -695,7 +711,18 @@ export interface HudSnapshot {
     altitudeM: number;
     propulsionPower: number;
     boostActive: boolean;
+    onWater?: boolean;
+    submerged?: boolean;
+    depthM?: number;
+    topSpeedKmh?: number;
+    unlimitedSpeed?: boolean;
   };
+  grandPrix: GrandPrixRaceState;
+  voxelSky: VoxelSkyIslesHudState;
+  canalDistrict: CanalDistrictHudState;
+  wildlifeIsland: WildlifeIslandHudState;
+  creatorCount: number;
+  fps: number;
 }
 
 export interface SaveData {

@@ -8,16 +8,27 @@ import {
   DINOSAUR_RIVER_END_LZ,
   DINOSAUR_RIVER_START_LZ,
   DINOSAUR_STATION_APPROX,
+  DINOSAUR_WEST_RIVER_END_LX,
+  DINOSAUR_WEST_RIVER_START_LX,
+  SSJ_ISLAND_LANDMARKS,
   dinoCrystalLakeNormDist,
   dinosaurNorthWaterBridgeHeightAt,
+  dinosaurWestFrontBridgeHeightAt,
+  distanceToDinosaurTriangleTrack,
   getDinosaurRiverBridgeDeckY,
+  getDinosaurWestRiverBridgeDeckY,
   isInsideDinosaurIslandLand,
   isOnDinosaurMarinaPier,
   isOnDinosaurNorthWaterBridge,
   isOnDinosaurRiverBridge,
+  isOnDinosaurWestFrontBridge,
+  isOnDinosaurWestRiverBridge,
   ssjRiverHalfWidth,
   ssjRiverLocalX,
   ssjRiverWaterY,
+  ssjWestRiverHalfWidth,
+  ssjWestRiverLocalZ,
+  ssjWestRiverWaterY,
 } from './dinosaurIsland';
 import {
   AVS_SNOW_HOUSE_BASE_Y,
@@ -89,7 +100,12 @@ import {
   ADVENTURE_BRIDGE_Z,
   getAdventureBridgeFloorHeight,
   isOnAdventureBridgeEastAtoll,
+  isOnElevatedAdventureBridge,
 } from './adventureSkyBridge';
+import {
+  dinoWildlifeBridgeHeightAt,
+  isOnDinoWildlifeBridge,
+} from './dinoWildlifeBridge';
 import {
   CLASSIC_PARK_CENTER,
   CLASSIC_PARK_ISLAND_RADIUS,
@@ -99,6 +115,42 @@ import {
   isInsideClassicParkIsland,
   isOnClassicParkBridge,
 } from './classicParkRailway';
+import {
+  GRAND_PRIX_CENTER,
+  GRAND_PRIX_RADIUS,
+  GRAND_PRIX_SPAWN,
+  applyGrandPrixTerrainHeight,
+  evaluateGrandPrixRamps,
+  isInsideGrandPrixIsland,
+} from './grandPrixIsland';
+import {
+  VOXEL_ISLES_CENTER,
+  VOXEL_ISLES_SPAWN,
+  VOXEL_SKY_LIFT_PIER,
+  getVoxelSkyFloorHeight,
+  isOnFloatingVoxelIsles,
+  isOnVoxelSkyLiftPier,
+  type VoxelBlock,
+} from './voxelSkyIsles';
+import {
+  CANAL_DISTRICT_ORIGIN,
+  CANAL_DISTRICT_SPAWN,
+  DEFAULT_CANAL_CONFIG,
+  applyCanalDistrictTerrainHeight,
+  getCanalDistrictFloorHeight,
+  isInsideCanalDistrict,
+  type CanalDistrictConfig,
+} from './japaneseCanalDistrict';
+import {
+  WILDLIFE_ISLAND_CENTER,
+  WILDLIFE_ISLAND_LAND_RADIUS,
+  WILDLIFE_ISLAND_SPAWN,
+  applyWildlifeIslandTerrainHeight,
+  getWildlifeIslandStructureHeight,
+  isInsideWildlifeIsland,
+  isOnWildlifeArrivalPier,
+  isOnWildlifeIsland,
+} from './wildlifeIsland';
 
 export interface Vec2 {
   x: number;
@@ -132,11 +184,11 @@ export const HILL_HEIGHT = 11.2;
 
 export const SNOW_PEAK_CENTER = { x: -115, z: -108 };
 /**
- * 21-Species Wildlife Sanctuary integrated directly into the lush western valley
- * of Grand Jurassic Park Island (zero snakes, all wildlife roaming alongside dinosaurs!).
+ * 21-Species Normal Wildlife Sanctuary relocated onto Vana Wildlife Sanctuary Island
+ * (strictly separated from Dinosaur Island, connected via the 101m Suspension Causeway Bridge!).
  */
-export const WILDLIFE_FOREST_SANCTUARY_CENTER = { x: 464, z: 181 } as const;
-export const WILDLIFE_SANCTUARY_POND_CENTER = { x: 452, z: 194 } as const;
+export const WILDLIFE_FOREST_SANCTUARY_CENTER = { x: 725, z: -115 } as const;
+export const WILDLIFE_SANCTUARY_POND_CENTER = { x: 729, z: -161 } as const;
 export const COAST_CENTER = { x: 102, z: 62 };
 export const WATERFALL_CENTER = { x: -32, z: 112 };
 export const HOME_CENTER = { x: -22, z: -16 };
@@ -279,6 +331,39 @@ export const LOCATIONS: LocationInfo[] = [
     z: CLASSIC_PARK_CENTER.z,
     teleportX: CLASSIC_PARK_SPAWN.x,
     teleportZ: CLASSIC_PARK_SPAWN.z,
+  },
+  {
+    id: 'vega_grand_prix',
+    regionId: 'coastal',
+    name: 'Vega Grand Prix & Stunt Island',
+    jpName: 'வேகா ரேசிங் தீவு',
+    subtitle: 'Offshore FIA motorsport circuit with banked corners, 4 nitro boost pads, 3 launch stunt ramps, spectator grandstand & timed checkpoints',
+    x: GRAND_PRIX_CENTER.x,
+    z: GRAND_PRIX_CENTER.z,
+    teleportX: GRAND_PRIX_SPAWN.x,
+    teleportZ: GRAND_PRIX_SPAWN.z,
+  },
+  {
+    id: 'vaanam_voxel_isles',
+    regionId: 'coastal',
+    name: 'Vaanam Voxel Sky Isles',
+    jpName: 'வானம் வோக்சல் தீவுகள்',
+    subtitle: 'Floating 3-island sky archipelago 34m above the sea with interactive 3D voxel block building, emerald jump pads & golden sky glide rings',
+    x: VOXEL_ISLES_CENTER.x,
+    z: VOXEL_ISLES_CENTER.z,
+    teleportX: VOXEL_ISLES_SPAWN.x,
+    teleportZ: VOXEL_ISLES_SPAWN.z,
+  },
+  {
+    id: 'wildlife_island',
+    regionId: 'coastal',
+    name: 'Vana Wildlife Sanctuary Island',
+    jpName: 'வன விலங்கு சரணாலய தீவு',
+    subtitle: 'Dedicated multi-biome safari island with 14 living wildlife species, acacia savanna, emerald watering lagoon, waterfall cliffs, rope suspension bridge & climbable watchtower',
+    x: WILDLIFE_ISLAND_CENTER.x,
+    z: WILDLIFE_ISLAND_CENTER.z,
+    teleportX: WILDLIFE_ISLAND_SPAWN.x,
+    teleportZ: WILDLIFE_ISLAND_SPAWN.z,
   },
   {
     id: 'snow_mountains',
@@ -456,9 +541,30 @@ export const LOCATIONS: LocationInfo[] = [
     teleportX: METRO_SURFACE_ENTRANCES[0].surfaceX,
     teleportZ: METRO_SURFACE_ENTRANCES[0].surfaceZ + 4.5,
   },
+  {
+    id: 'sakura_canal_district',
+    regionId: 'sakura',
+    name: 'Sakura Horikawa Canal',
+    jpName: '桜堀川運河・堀川駅',
+    subtitle: 'Japanese railway corridor beside a sunken masonry waterway canal, transverse bridge, vaulted arch portal & cherry blossoms',
+    x: CANAL_DISTRICT_ORIGIN.x,
+    z: CANAL_DISTRICT_ORIGIN.z,
+    teleportX: CANAL_DISTRICT_SPAWN.x,
+    teleportZ: CANAL_DISTRICT_SPAWN.z,
+  },
 ];
 
 export const SCENIC_SPOTS: ScenicSpot[] = [
+  {
+    id: 'spot_sakura_canal',
+    regionId: 'sakura',
+    name: 'Sakura Horikawa Canal & Railway',
+    jpName: '桜堀川運河',
+    description: 'Walk the cherry-lined stone embankments as the Horikawa commuter train glides past the sunken waterway and arched stone portal.',
+    x: CANAL_DISTRICT_ORIGIN.x,
+    z: CANAL_DISTRICT_ORIGIN.z,
+    radius: 26,
+  },
   {
     id: 'spot_sakuragawa',
     regionId: 'sakura',
@@ -528,6 +634,36 @@ export const SCENIC_SPOTS: ScenicSpot[] = [
     x: CLASSIC_PARK_CENTER.x,
     z: CLASSIC_PARK_CENTER.z,
     radius: 48,
+  },
+  {
+    id: 'spot_vega_grand_prix',
+    regionId: 'coastal',
+    name: 'Vega Grand Prix Stunt Circuit',
+    jpName: 'வேகா ரேசிங் தீவு',
+    description: 'Blast through 6 timed FIA checkpoints, hit nitro boost pads, and launch off stunt ramps across the offshore motorsport circuit.',
+    x: GRAND_PRIX_CENTER.x,
+    z: GRAND_PRIX_CENTER.z,
+    radius: 52,
+  },
+  {
+    id: 'spot_vaanam_voxel_isles',
+    regionId: 'coastal',
+    name: 'Vaanam Voxel Sky Isles',
+    jpName: 'வானம் வோக்சல் தீவுகள்',
+    description: 'Build floating towers and sky bridges block by block 34m above the sea and bounce across kinetic jump pads.',
+    x: VOXEL_ISLES_CENTER.x,
+    z: VOXEL_ISLES_CENTER.z,
+    radius: 44,
+  },
+  {
+    id: 'spot_wildlife_island',
+    regionId: 'coastal',
+    name: 'Vana Wildlife Adventure Island',
+    jpName: 'வன விலங்கு தீவு',
+    description: 'Explore a separate multi-biome wildlife island with roaming elephants, giraffes, zebras, lions, tigers, gorillas, crocodiles, flamingos, eagles, a rope bridge & safari watchtower.',
+    x: WILDLIFE_ISLAND_CENTER.x,
+    z: WILDLIFE_ISLAND_CENTER.z,
+    radius: 68,
   },
   {
     id: 'spot_snow_lake',
@@ -676,6 +812,9 @@ export function isOceanAt(x: number, z: number): boolean {
   if (isInsideSnowmanIsland(x, z, 1.0)) return false;
   if (isInsideClassicParkIsland(x, z, 0.8)) return false;
   if (isOnAdventureBridgeEastAtoll(x, z, 0.8)) return false;
+  if (isInsideGrandPrixIsland(x, z, 1.5)) return false;
+  if (isInsideWildlifeIsland(x, z, 1.5)) return false;
+  if (isOnVoxelSkyLiftPier(x, z, 0.8)) return false;
   return x > oceanShoreX(z) && z > 2;
 }
 
@@ -691,9 +830,19 @@ export function getRegionAt(x: number, z: number): RegionId {
 
 // Registered railway centerline samples for flat track grading
 let railSamplesCache: Vec2[] = [];
+let activeVoxelBlocksCache: readonly VoxelBlock[] = [];
+let activeCanalConfigCache: CanalDistrictConfig = { ...DEFAULT_CANAL_CONFIG };
 
 export function registerRailSamplesForTerrain(samples: Vec2[]): void {
   railSamplesCache = samples;
+}
+
+export function registerActiveVoxelBlocksForFloor(blocks: readonly VoxelBlock[]): void {
+  activeVoxelBlocksCache = blocks;
+}
+
+export function registerActiveCanalConfigForTerrain(cfg: CanalDistrictConfig): void {
+  activeCanalConfigCache = cfg;
 }
 
 function minDistToRail(x: number, z: number): number {
@@ -887,56 +1036,89 @@ export function groundHeightAt(x: number, z: number): number {
     const islandMask =
       1 - smoothstep(DINOSAUR_ISLAND_LAND_RADIUS - 1.5, DINOSAUR_ISLAND_LAND_RADIUS + 18.0, dDino);
 
-    // Rich elevated prehistoric jungle interior (y = 2.0m..4.4m — completely dry above ocean waves!)
+    // Rich elevated prehistoric jungle interior with organic forested ridges (completely dry above ocean waves)
     const rolling =
-      Math.sin(lx * 0.028) * Math.cos(lz * 0.026) * 1.45 +
-      Math.sin((lx + lz) * 0.016) * 0.85 +
-      Math.cos((lx - lz) * 0.045) * 0.35;
-    let targetIslandH = 2.25 + rolling * (1 - smoothstep(175, 224, dDino));
+      Math.sin(lx * 0.028) * Math.cos(lz * 0.026) * 1.95 +
+      Math.sin((lx + lz) * 0.016) * 1.2 +
+      Math.cos((lx - lz) * 0.045) * 0.52;
+    let targetIslandH = 2.45 + rolling * (1 - smoothstep(172, 224, dDino));
 
-    // Smooth flat ring along the colossal 360° Jurassic perimeter boundary gate wall (r ≈ 212m)
-    const dWallRing = Math.abs(dDino - 212.0);
-    if (dWallRing < 22) {
-      const wallFlat = 1 - smoothstep(10, 22, dWallRing);
-      targetIslandH = targetIslandH * (1 - wallFlat * 0.88) + 1.95 * (wallFlat * 0.88);
+    // 7 Equally Distributed Prehistoric Volcanic Mountain Peaks & Forested Ridges across all 360° quadrants
+    // so Dinosaur Island feels like a wild mountainous Isla Nublar jungle rather than a flat stage set!
+    const dinoMountains = [
+      // [lx, lz, peakHeight, radiusX, radiusZ]
+      [-94, 128, 17.5, 44, 42], // SW Emerald Forest Peak (framing left of South Gate arrival!)
+      [104, 118, 20.0, 46, 42], // SE Volcanic Ridge (framing right of South Gate arrival!)
+      [-148, 24, 18.5, 42, 46], // West Raptor Canopy Mountain
+      [148, 26, 19.5, 42, 46], // East T-Rex Canyon Crag Peak
+      [-118, -118, 19.0, 44, 42], // NW Mist Highland Peak
+      [126, -124, 18.5, 42, 44], // NE Twin Sauropod Ridge
+      [-32, 34, 11.5, 34, 32], // Central Primeval Forest Spine
+    ] as const;
+    for (const [mx, mz, peakH, rx, rz] of dinoMountains) {
+      const dm = Math.hypot((lx - mx) / rx, (lz - mz) / rz);
+      if (dm < 1.15) {
+        const ridgeNoise = 0.88 + 0.16 * Math.sin(lx * 0.09 + mz * 0.04) * Math.cos(lz * 0.08 - mx * 0.03);
+        const mask = 1 - smoothstep(0.12, 1.15, dm);
+        targetIslandH += mask * mask * peakH * ridgeNoise;
+      }
     }
 
-    // Flatten South Grand Gate Promenade, Grand Jurassic Avenue & Central Visitor Center Rotunda cleanly
+    // Smooth flat ring along the 360° Jurassic electric fence perimeter patrol path (r ≈ 212m)
+    const dWallRing = Math.abs(dDino - 212.0);
+    if (dWallRing < 20) {
+      const wallFlat = 1 - smoothstep(9, 20, dWallRing);
+      targetIslandH = targetIslandH * (1 - wallFlat * 0.9) + 1.95 * (wallFlat * 0.9);
+    }
+
+    // Grade the Grand Triangle Tour Road smoothly across rolling foothills so vehicles drive seamlessly
+    const dTriTrack = distanceToDinosaurTriangleTrack(x, z);
+    if (dTriTrack < 15) {
+      const trackBlend = 1 - smoothstep(5.5, 15, dTriTrack);
+      const gentleRoadH = Math.min(4.8, Math.max(2.0, targetIslandH * 0.35 + 1.65));
+      targetIslandH = targetIslandH * (1 - trackBlend * 0.85) + gentleRoadH * (trackBlend * 0.85);
+    }
+
+    // Flatten South Grand Gate Promenade & organic narrow forest trail entry (NOT a wide concrete stage!)
     const dGatePlaza = Math.hypot(lx, lz - 216);
-    if (dGatePlaza < 42) {
-      const gateFlat = 1 - smoothstep(22, 42, dGatePlaza);
+    if (dGatePlaza < 36) {
+      const gateFlat = 1 - smoothstep(18, 36, dGatePlaza);
       targetIslandH = targetIslandH * (1 - gateFlat) + 1.92 * gateFlat;
     }
 
-    if (Math.abs(lx) < 20 && lz > 96 && lz < 224) {
-      const aveFlat = 1 - smoothstep(10, 20, Math.abs(lx));
-      targetIslandH = targetIslandH * (1 - aveFlat * 0.85) + 1.96 * (aveFlat * 0.85);
+    if (Math.abs(lx) < 13 && lz > 135 && lz < 224) {
+      const trailFlat = 1 - smoothstep(6.5, 13, Math.abs(lx));
+      targetIslandH = targetIslandH * (1 - trailFlat * 0.78) + 2.05 * (trailFlat * 0.78);
     }
 
-    // Mirror exact same grand flat plaza & welcoming avenue at the North Grand Water Gate (backside)!
+    // Flatten North Grand Water Gate Plaza & North Visitor Compound Avenue (Backside)
     const dNorthGatePlaza = Math.hypot(lx, lz + 216);
     if (dNorthGatePlaza < 42) {
       const nGateFlat = 1 - smoothstep(22, 42, dNorthGatePlaza);
       targetIslandH = targetIslandH * (1 - nGateFlat) + 1.92 * nGateFlat;
     }
 
-    if (Math.abs(lx) < 20 && lz < -84 && lz > -226) {
-      const nAveFlat = 1 - smoothstep(10, 20, Math.abs(lx));
-      targetIslandH = targetIslandH * (1 - nAveFlat * 0.85) + 1.96 * (nAveFlat * 0.85);
+    if (Math.abs(lx) < 19 && lz < -84 && lz > -226) {
+      const nAveFlat = 1 - smoothstep(10, 19, Math.abs(lx));
+      targetIslandH = targetIslandH * (1 - nAveFlat * 0.88) + 1.96 * (nAveFlat * 0.88);
     }
 
-    const dRotunda = Math.hypot(lx, lz - 112);
-    if (dRotunda < 42) {
-      const rotundaFlat = 1 - smoothstep(24, 42, dRotunda);
-      targetIslandH = targetIslandH * (1 - rotundaFlat * 0.9) + 2.02 * (rotundaFlat * 0.9);
+    // Flatten Visitor Center Rotunda (now at North Backside)
+    const dRotunda = Math.hypot(
+      lx - SSJ_ISLAND_LANDMARKS.skeletonMuseum.lx,
+      lz - SSJ_ISLAND_LANDMARKS.skeletonMuseum.lz
+    );
+    if (dRotunda < 40) {
+      const rotundaFlat = 1 - smoothstep(22, 40, dRotunda);
+      targetIslandH = targetIslandH * (1 - rotundaFlat * 0.92) + 2.02 * (rotundaFlat * 0.92);
     }
 
-    // Flatten Helipad, Hostel, Glass Pavilion & Genomic Lab terraces cleanly
+    // Flatten Helipad, Hostel, Glass Pavilion & Genomic Lab terraces dynamically from SSJ_ISLAND_LANDMARKS
     for (const [plx, plz, rIn, rOut, py] of [
-      [-34, 182, 13, 22, 1.92],
-      [-72, 84, 18, 30, 2.05],
-      [-94, -74, 14, 24, 2.05],
-      [-24, -124, 14, 24, 2.1],
+      [SSJ_ISLAND_LANDMARKS.helipad.lx, SSJ_ISLAND_LANDMARKS.helipad.lz, 13, 22, 1.92],
+      [SSJ_ISLAND_LANDMARKS.hostelPlaza.lx, SSJ_ISLAND_LANDMARKS.hostelPlaza.lz, 18, 30, 2.05],
+      [SSJ_ISLAND_LANDMARKS.glassPavilion.lx, SSJ_ISLAND_LANDMARKS.glassPavilion.lz, 14, 24, 2.15],
+      [SSJ_ISLAND_LANDMARKS.researchLab.lx, SSJ_ISLAND_LANDMARKS.researchLab.lz, 14, 24, 2.1],
     ] as const) {
       const dp = Math.hypot(lx - plx, lz - plz);
       if (dp < rOut) {
@@ -945,13 +1127,13 @@ export function groundHeightAt(x: number, z: number): number {
       }
     }
 
-    // Lush Western Wildlife Valley inside Jurassic Park Island + Shimmering Forest Pond (21 wildlife species!)
+    // Lush Western Wildlife Valley inside Jurassic Park Island + Shimmering Forest Pond
     const dWildlife = Math.hypot(
       x - WILDLIFE_FOREST_SANCTUARY_CENTER.x,
       z - WILDLIFE_FOREST_SANCTUARY_CENTER.z
     );
-    if (dWildlife < 48) {
-      const tWild = 1 - smoothstep(28, 48, dWildlife);
+    if (dWildlife < 44) {
+      const tWild = 1 - smoothstep(24, 44, dWildlife);
       const meadowRoll = Math.sin(x * 0.048) * Math.cos(z * 0.048) * 0.28;
       targetIslandH = targetIslandH * (1 - tWild) + (2.05 + meadowRoll) * tWild;
     }
@@ -990,14 +1172,33 @@ export function groundHeightAt(x: number, z: number): number {
       }
     }
 
-    // Smooth coastal taper down to the WNW Railway Station headland
+    // Carve the Western Scenic Tributary River flowing Eastward from West Front Gardens into Crystal Lake
+    if (lx > DINOSAUR_WEST_RIVER_START_LX - 6 && lx < DINOSAUR_WEST_RIVER_END_LX + 6) {
+      const rCz = ssjWestRiverLocalZ(lx);
+      const distWR = Math.abs(lz - rCz);
+      const wrHalfW = ssjWestRiverHalfWidth(lx);
+      if (distWR < wrHalfW + 5.5) {
+        const carve = 1 - smoothstep(wrHalfW * 0.45, wrHalfW + 5.5, distWR);
+        const bedTarget = ssjWestRiverWaterY(lx) - 1.55;
+        targetIslandH = targetIslandH * (1 - carve) + bedTarget * carve;
+      }
+    }
+
+    // Elevated dry West Front Welcome Plaza right inside the West Railway Arrival Gate (no ocean water lapping in!)
+    const dWestWelcome = Math.hypot(lx + 176, lz + 53);
+    if (dWestWelcome < 36) {
+      const wEase = 1 - smoothstep(14, 36, dWestWelcome);
+      targetIslandH = targetIslandH * (1 - wEase) + 1.88 * wEase;
+    }
+
+    // Smooth coastal embankment at the WNW Railway Station headland (raised cleanly above ocean!)
     const dDinoStation = Math.hypot(
       x - DINOSAUR_HEADLAND_CENTER.x,
       z - DINOSAUR_HEADLAND_CENTER.z
     );
     if (dDinoStation < 34) {
       const stationEase = 1 - smoothstep(14, 34, dDinoStation);
-      targetIslandH = targetIslandH * (1 - stationEase) + 0.34 * stationEase;
+      targetIslandH = targetIslandH * (1 - stationEase) + 1.45 * stationEase;
     }
 
     // Gentle lush earth coastal embankment down to the ocean shoreline strictly outside the 226m dry promenade
@@ -1045,6 +1246,15 @@ export function groundHeightAt(x: number, z: number): number {
 
   // Classic Park Railways coastal island with mossy spring waterfall & flowing park river into the ocean at (220, 445)
   h = applyClassicParkTerrainHeight(x, z, h);
+
+  // Vega Grand Prix & Stunt Circuit offshore motorsport island at (445, -175)
+  h = applyGrandPrixTerrainHeight(x, z, h);
+
+  // Vana Wildlife Sanctuary Island dedicated adventure wildlife island at (725, -155)
+  h = applyWildlifeIslandTerrainHeight(x, z, h);
+
+  // Sakura Horikawa Japanese Railway + Waterway Canal District plateau & recessed channel at (-95, 315)
+  h = applyCanalDistrictTerrainHeight(x, z, h, activeCanalConfigCache);
 
   // Thar Golden Desert Oasis & Pyramid Ruins rolling dunes & oasis basin (western expanse x < -132, z > 10)
   // Applied BEFORE railway grading so the desert railway track cuts a smooth, level corridor through the dunes!
@@ -1155,10 +1365,28 @@ export function walkableHeightAt(x: number, z: number): number {
     return Math.max(base, northWaterBridgeY);
   }
 
-  // 4 Walkable Timber Suspension Bridges spanning the 1 KM Dinosaur Island Flowing River!
+  // City-Facing West Front Grand Waterfront Approach Bridge & Plaza (dry 2.05m boulevard right through West Railway Gate!)
+  const dinoWestFrontY = dinosaurWestFrontBridgeHeightAt(x, z);
+  if (dinoWestFrontY !== null) {
+    return Math.max(base, dinoWestFrontY);
+  }
+
+  // 4 Walkable Timber Suspension Bridges spanning the Dinosaur Island Flowing River!
   const dinoBridgeY = getDinosaurRiverBridgeDeckY(x, z);
   if (dinoBridgeY !== null) {
     return Math.max(base, dinoBridgeY);
+  }
+
+  // 3 Walkable Arched Stone & Timber Bridges spanning the Western Scenic Tributary River!
+  const dinoWestRiverBridgeY = getDinosaurWestRiverBridgeDeckY(x, z);
+  if (dinoWestRiverBridgeY !== null) {
+    return Math.max(base, dinoWestRiverBridgeY);
+  }
+
+  // Direct Suspension Causeway Bridge linking Dinosaur Island NE Shore <-> Vana Wildlife Sanctuary Island SW Shore!
+  const dinoWildlifeBridgeY = dinoWildlifeBridgeHeightAt(x, z);
+  if (dinoWildlifeBridgeY !== null) {
+    return Math.max(base, dinoWildlifeBridgeY);
   }
 
   // Ocean Exhibition Complex Railway Station platform (north edge of Ocean Island)
@@ -1226,6 +1454,34 @@ export function walkableHeightAt(x: number, z: number): number {
   // Thar Desert Emerald Oasis Wooden Jetty
   if (isOnDesertOasisJetty(x, z)) {
     return Math.max(base, DESERT_OASIS_JETTY_BOUNDS.deckY);
+  }
+
+  // Vaanam Voxel Sky Lift sea-level boarding pier
+  if (isOnVoxelSkyLiftPier(x, z, 0.4)) {
+    return Math.max(base, VOXEL_SKY_LIFT_PIER.y);
+  }
+
+  // Vega Grand Prix stunt launch ramps
+  const gpRamp = evaluateGrandPrixRamps(x, z);
+  if (gpRamp.floorY !== null) {
+    return Math.max(base, gpRamp.floorY);
+  }
+
+  // Sakura Horikawa Japanese Railway + Waterway Canal District embankments, bridge & station platform
+  const canalFloor = getCanalDistrictFloorHeight(
+    x,
+    z,
+    activeCanalConfigCache.deckY,
+    activeCanalConfigCache
+  );
+  if (canalFloor !== null) {
+    return canalFloor;
+  }
+
+  // Vana Wildlife Sanctuary Island arrival pier, rope suspension bridge & safari watchtower ramp
+  const wildlifeStructY = getWildlifeIslandStructureHeight(x, z);
+  if (wildlifeStructY !== null) {
+    return Math.max(base, wildlifeStructY);
   }
 
   // En Illam (My Home) — Two-Storey Accessible House centered at (-22, -16)
@@ -1336,6 +1592,21 @@ export function walkableHeightWithFloor(x: number, z: number, currentY: number):
     return Math.max(walkableHeightAt(x, z), skyBridgeY);
   }
 
+  const voxelSkyY = getVoxelSkyFloorHeight(x, z, currentY, activeVoxelBlocksCache);
+  if (voxelSkyY !== null) {
+    return Math.max(walkableHeightAt(x, z), voxelSkyY);
+  }
+
+  const canalY = getCanalDistrictFloorHeight(x, z, currentY, activeCanalConfigCache);
+  if (canalY !== null) {
+    return canalY;
+  }
+
+  const wildlifeFloorY = getWildlifeIslandStructureHeight(x, z, currentY);
+  if (wildlifeFloorY !== null) {
+    return Math.max(walkableHeightAt(x, z), wildlifeFloorY);
+  }
+
   return walkableHeightAt(x, z);
 }
 
@@ -1354,9 +1625,15 @@ export function isWaterAt(x: number, z: number): boolean {
   if (isOnSnowmanIslandPier(x, z) || isInsideSnowmanIsland(x, z, -0.5)) return false;
   if (isOnDinosaurMarinaPier(x, z)) return false;
   if (isOnDinosaurNorthWaterBridge(x, z)) return false;
+  if (isOnDinosaurWestFrontBridge(x, z)) return false;
   if (isOnDinosaurRiverBridge(x, z)) return false;
+  if (isOnDinosaurWestRiverBridge(x, z)) return false;
+  if (isOnDinoWildlifeBridge(x, z)) return false;
   if (isOnClassicParkBridge(x, z)) return false;
   if (isOnAdventureBridgeEastAtoll(x, z, 0.2)) return false;
+  if (isInsideGrandPrixIsland(x, z, 0.8)) return false;
+  if (isInsideWildlifeIsland(x, z, 0.4) || isOnWildlifeArrivalPier(x, z)) return false;
+  if (isOnVoxelSkyLiftPier(x, z, 0.4)) return false;
   return groundHeightAt(x, z) < WATER_LEVEL - 0.16;
 }
 
@@ -1373,7 +1650,9 @@ export function getLocationAt(x: number, z: number): LocationInfo {
     Math.hypot(x - DINOSAUR_ISLAND_CENTER.x, z - DINOSAUR_ISLAND_CENTER.z) <=
       DINOSAUR_ISLAND_LAND_RADIUS + 10 ||
     isOnDinosaurMarinaPier(x, z) ||
-    isOnDinosaurNorthWaterBridge(x, z)
+    isOnDinosaurNorthWaterBridge(x, z) ||
+    isOnDinosaurWestFrontBridge(x, z) ||
+    isOnDinoWildlifeBridge(x, z)
   ) {
     const dinoLoc = LOCATIONS.find((l) => l.id === 'dinosaur_island');
     if (dinoLoc) return dinoLoc;
@@ -1385,6 +1664,26 @@ export function getLocationAt(x: number, z: number): LocationInfo {
   ) {
     const cpLoc = LOCATIONS.find((l) => l.id === 'classic_park_railway');
     if (cpLoc) return cpLoc;
+  }
+  if (Math.hypot(x - GRAND_PRIX_CENTER.x, z - GRAND_PRIX_CENTER.z) <= GRAND_PRIX_RADIUS + 14) {
+    const gpLoc = LOCATIONS.find((l) => l.id === 'vega_grand_prix');
+    if (gpLoc) return gpLoc;
+  }
+  if (
+    Math.hypot(x - VOXEL_ISLES_CENTER.x, z - VOXEL_ISLES_CENTER.z) <= 44 ||
+    isOnVoxelSkyLiftPier(x, z, 6) ||
+    isOnFloatingVoxelIsles(x, 34, z)
+  ) {
+    const vxLoc = LOCATIONS.find((l) => l.id === 'vaanam_voxel_isles');
+    if (vxLoc) return vxLoc;
+  }
+  if (isInsideCanalDistrict(x, z, 10, activeCanalConfigCache)) {
+    const canalLoc = LOCATIONS.find((l) => l.id === 'sakura_canal_district');
+    if (canalLoc) return canalLoc;
+  }
+  if (isOnWildlifeIsland(x, z)) {
+    const wildLoc = LOCATIONS.find((l) => l.id === 'wildlife_island');
+    if (wildLoc) return wildLoc;
   }
   let best = LOCATIONS[0];
   let bestDist = Infinity;
@@ -1478,11 +1777,14 @@ export function resolvePlayerCollision(
     }
   }
 
-  if (!allowWater && isWaterAt(x, z)) {
-    if (!isWaterAt(prevX, z)) {
+  const blockedByWater = (px: number, pz: number) =>
+    isWaterAt(px, pz) && !isOnElevatedAdventureBridge(px, pz, currentY);
+
+  if (!allowWater && blockedByWater(x, z)) {
+    if (!blockedByWater(prevX, z)) {
       x = prevX;
       collided = true;
-    } else if (!isWaterAt(x, prevZ)) {
+    } else if (!blockedByWater(x, prevZ)) {
       z = prevZ;
       collided = true;
     } else {

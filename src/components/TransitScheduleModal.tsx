@@ -459,13 +459,13 @@ export const TransitScheduleModal: React.FC<TransitScheduleModalProps> = ({
               </div>
             </div>
 
-            {/* Bus Timetable (All 4 Stops) */}
+            {/* Bus Timetable */}
             <div>
               <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-2">
                   <Bus className="w-4 h-4 text-[#63C7CC]" />
                   <h3 className="font-display text-sm sm:text-base font-semibold text-[#FAF5EF]">
-                    Dreamline Countryside Bus · BUS-12 (All 4 Stops)
+                    Dreamline Countryside Bus · BUS-12 (All {busRows.length} Stops)
                   </h3>
                 </div>
                 <span className="text-[11px] font-mono-tabular text-[#B6F0F2] px-2 py-0.5 rounded bg-[#1B2F3B] border border-[#63C7CC]/30">

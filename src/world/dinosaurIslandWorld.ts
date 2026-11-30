@@ -40,11 +40,24 @@ import { vaultFloorYAt } from '../game/homeUndergroundVault';
 import type { InteractableItem } from '../game/types';
 import { createBiomeWildlifeWorld3D } from './biomeWildlife3D';
 import { createDinoSanctuaryWorld3D } from './dinoSanctuary3D';
+import { createAnatomicalTrexRig } from './trexVisualUpgrade';
 import {
   DINOSAUR_ISLAND_CLEARINGS,
   SANCTUARY_MOVEMENT_PATHS,
   type DinoSanctuaryState,
 } from '../game/dinoSanctuaryCatalog';
+import {
+  DINOSAUR_WEST_RIVER_END_LX,
+  DINOSAUR_WEST_RIVER_START_LX,
+  ssjWestRiverHalfWidth,
+  ssjWestRiverLocalZ,
+} from '../game/dinosaurIsland';
+import type { DinoIslandTourState } from '../game/dinoIslandTour';
+import {
+  buildDinoIslandExpansion3D,
+  createDinoFoliageTexture,
+  createDinoTerrainPbrTextures,
+} from './dinoIslandExpansion3D';
 
 export interface DinosaurIslandWorldSystem {
   group: THREE.Group;
@@ -57,7 +70,11 @@ export interface DinosaurIslandWorldSystem {
     elapsed: number,
     dt: number,
     lanternStrength: number,
-    sanctuaryState?: DinoSanctuaryState
+    sanctuaryState?: DinoSanctuaryState,
+    cameraX?: number,
+    cameraY?: number,
+    cameraZ?: number,
+    tourState?: DinoIslandTourState | null
   ) => void;
   dispose: () => void;
 }
@@ -110,20 +127,23 @@ function createSsjGrandArchSignTexture(titleText = 'JURASSIC PARK'): THREE.Canva
   }
 
   ctx.shadowColor = 'rgba(250, 204, 21, 0.85)';
-  ctx.shadowBlur = 16;
+  ctx.shadowBlur = 14;
   ctx.fillStyle = '#fef08a';
-  ctx.font = '900 72px Georgia, "Times New Roman", serif';
+  // Scale font cleanly & enforce maxWidth = 735px so long titles like "JURASSIC PARK · RAILWAY GATE" never clip over the JP emblems!
+  const titleFontPx = titleText.length > 22 ? 52 : titleText.length > 16 ? 60 : 70;
+  ctx.font = `900 ${titleFontPx}px Georgia, "Times New Roman", serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(titleText, 512, 92);
+  ctx.fillText(titleText, 512, 92, 735);
 
   ctx.shadowBlur = 0;
   ctx.fillStyle = '#fb923c';
-  ctx.font = '900 23px system-ui, sans-serif';
-  ctx.fillText('GRAND DINOSAUR SANCTUARY · AUTO-OPENING GATE & TRIANGLE TRACK', 512, 164);
+  ctx.font = '900 22px system-ui, sans-serif';
+  ctx.fillText('GRAND DINOSAUR SANCTUARY · AUTO-OPENING GATE & GUIDED TOUR', 512, 164, 745);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -338,12 +358,16 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
 
   islandGeo.setAttribute('color', new THREE.BufferAttribute(iColors, 3));
   islandGeo.computeVertexNormals();
+  const terrainPbr = createDinoTerrainPbrTextures();
   const islandTerrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.0,
+    map: terrainPbr.albedoMap,
+    bumpMap: isSoftwareGl ? null : terrainPbr.bumpMap,
+    bumpScale: isSoftwareGl ? 0 : 0.42,
+    roughness: 0.88,
+    metalness: 0.02,
   });
-  disposables.push(islandGeo, islandTerrainMat);
+  disposables.push(islandGeo, islandTerrainMat, terrainPbr.albedoMap, terrainPbr.bumpMap);
 
   const islandTerrainMesh = new THREE.Mesh(islandGeo, islandTerrainMat);
   islandTerrainMesh.position.set(ix, 0, iz);
@@ -530,113 +554,161 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     }
   }
 
-  const perimTowerGeo = new THREE.BoxGeometry(7.2, WALL_H + 3.6, 7.6);
-  const perimCapGeo = new THREE.ConeGeometry(6.2, 4.8, 4);
-  perimCapGeo.rotateY(Math.PI / 4);
-  const perimFlameGeo = new THREE.SphereGeometry(1.55, 8, 8);
-  const perimWallGeo = new THREE.BoxGeometry(segChord, WALL_H - 1.5, 4.6);
-  const perimArchLintelGeo = new THREE.BoxGeometry(segChord, 12.0, 5.2);
-  const perimStripeGeo = new THREE.BoxGeometry(segChord + 0.2, 2.4, 4.95);
-  const perimTopBeamGeo = new THREE.BoxGeometry(segChord + 0.4, 2.8, 6.4);
+  // =========================================================================
+  // 1B. AUTHENTIC JURASSIC PARK SEE-THROUGH 10,000-VOLT ELECTRIC CABLE FENCE
+  //     (Monumental wooden/torch gates stay at the 4 entrances; the rest of the
+  //      360° perimeter is a transparent high-tension steel cable fence so you can
+  //      see right through to the turquoise ocean, forested peaks & sky!)
+  // =========================================================================
+  const FENCE_H = 15.6;
+  const fencePostGeo = new THREE.BoxGeometry(0.68, FENCE_H, 0.78);
+  const fenceArmGeo = new THREE.BoxGeometry(0.45, 0.42, 3.2);
+  const fencePlinthGeo = new THREE.BoxGeometry(segChord + 0.3, 1.55, 1.65);
+  const fenceCableGeo = new THREE.CylinderGeometry(0.065, 0.065, segChord + 0.35, 5);
+  fenceCableGeo.rotateZ(Math.PI / 2);
+  const fenceInsulatorGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.42, 6);
+  fenceInsulatorGeo.rotateX(Math.PI / 2);
+  const fenceSignGeo = new THREE.BoxGeometry(2.3, 1.35, 0.14);
+  const fenceBeaconGeo = new THREE.SphereGeometry(0.32, 8, 8);
+  const fenceSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x525b66,
+    roughness: 0.46,
+    metalness: 0.78,
+  });
+  const fenceCableMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.34,
+    metalness: 0.86,
+  });
+  const fenceInsulatorMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    roughness: 0.25,
+    metalness: 0.08,
+  });
+  const fenceBeaconMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 1.55,
+    roughness: 0.22,
+  });
   disposables.push(
-    perimTowerGeo,
-    perimCapGeo,
-    perimFlameGeo,
-    perimWallGeo,
-    perimArchLintelGeo,
-    perimStripeGeo,
-    perimTopBeamGeo
+    fencePostGeo,
+    fenceArmGeo,
+    fencePlinthGeo,
+    fenceCableGeo,
+    fenceInsulatorGeo,
+    fenceSignGeo,
+    fenceBeaconGeo,
+    fenceSteelMat,
+    fenceCableMat,
+    fenceInsulatorMat,
+    fenceBeaconMat
   );
 
   const solidWalls = wallTransforms.filter((w) => !w.isArchSpan);
-  const archSpans = wallTransforms.filter((w) => w.isArchSpan);
+  const CABLE_HEIGHTS = [2.6, 4.4, 6.2, 8.0, 9.8, 11.6, 13.4, 15.0] as const;
 
   const dummy = new THREE.Object3D();
 
-  const perimTowerInst = new THREE.InstancedMesh(perimTowerGeo, stonePillarMat, towerTransforms.length);
-  const perimCapInst = new THREE.InstancedMesh(perimCapGeo, darkWoodMat, towerTransforms.length);
-  const perimTorchInst = new THREE.InstancedMesh(perimFlameGeo, torchFlameMat, towerTransforms.length);
+  // Steel H-beam electric fence pylons with angled anti-climb security arms & red voltage beacons
+  const fencePostInst = new THREE.InstancedMesh(fencePostGeo, fenceSteelMat, towerTransforms.length);
+  const fenceArmInst = new THREE.InstancedMesh(fenceArmGeo, fenceSteelMat, towerTransforms.length);
+  const fenceBeaconInst = new THREE.InstancedMesh(fenceBeaconGeo, fenceBeaconMat, towerTransforms.length);
+  const fenceInsulInst = new THREE.InstancedMesh(
+    fenceInsulatorGeo,
+    fenceInsulatorMat,
+    towerTransforms.length * CABLE_HEIGHTS.length
+  );
+  let insulIdx = 0;
   towerTransforms.forEach((t, idx) => {
-    dummy.position.set(t.x, t.y + (WALL_H + 3.6) * 0.5 - 1.5, t.z);
+    dummy.position.set(t.x, t.y + FENCE_H * 0.5, t.z);
     dummy.rotation.set(0, t.rotY, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
-    perimTowerInst.setMatrixAt(idx, dummy.matrix);
+    fencePostInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + WALL_H + 4.0, t.z);
+    // Angled top security outrigger arm leaning inward over the island
+    const inX = Math.sin(t.rotY) * -0.9;
+    const inZ = Math.cos(t.rotY) * -0.9;
+    dummy.position.set(t.x + inX, t.y + FENCE_H + 0.55, t.z + inZ);
+    dummy.rotation.set(0.38, t.rotY, 0);
     dummy.updateMatrix();
-    perimCapInst.setMatrixAt(idx, dummy.matrix);
+    fenceArmInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(t.x, t.y + WALL_H + 7.2, t.z);
+    dummy.position.set(t.x, t.y + FENCE_H + 1.15, t.z);
+    dummy.rotation.set(0, t.rotY, 0);
     dummy.updateMatrix();
-    perimTorchInst.setMatrixAt(idx, dummy.matrix);
-  });
-  perimTowerInst.instanceMatrix.needsUpdate = true;
-  perimCapInst.instanceMatrix.needsUpdate = true;
-  perimTorchInst.instanceMatrix.needsUpdate = true;
-  group.add(perimTowerInst, perimCapInst, perimTorchInst);
+    fenceBeaconInst.setMatrixAt(idx, dummy.matrix);
 
-  const perimWallInst = new THREE.InstancedMesh(perimWallGeo, fortressWallMat, solidWalls.length);
-  const perimStripeInst = new THREE.InstancedMesh(perimStripeGeo, hazardStripeMat, solidWalls.length);
-  const perimTopBeamInst = new THREE.InstancedMesh(perimTopBeamGeo, darkSteelMat, wallTransforms.length);
-  solidWalls.forEach((w, idx) => {
-    dummy.position.set(w.x, w.y + (WALL_H - 1.5) * 0.5 - 1.0, w.z);
-    dummy.rotation.set(0, w.rotY, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    perimWallInst.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(w.x, w.y + 9.2, w.z);
-    dummy.updateMatrix();
-    perimStripeInst.setMatrixAt(idx, dummy.matrix);
-  });
-  wallTransforms.forEach((w, idx) => {
-    dummy.position.set(w.x, DINOSAUR_ROOF_DOOR_Y - 1.4, w.z);
-    dummy.rotation.set(0, w.rotY, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    perimTopBeamInst.setMatrixAt(idx, dummy.matrix);
-  });
-  perimWallInst.instanceMatrix.needsUpdate = true;
-  perimStripeInst.instanceMatrix.needsUpdate = true;
-  perimTopBeamInst.instanceMatrix.needsUpdate = true;
-  group.add(perimWallInst, perimStripeInst, perimTopBeamInst);
-
-  if (archSpans.length > 0) {
-    const perimArchInst = new THREE.InstancedMesh(perimArchLintelGeo, fortressWallMat, archSpans.length);
-    archSpans.forEach((w, idx) => {
-      dummy.position.set(w.x, DINOSAUR_ROOF_DOOR_Y - 7.2, w.z);
-      dummy.rotation.set(0, w.rotY, 0);
-      dummy.scale.set(1, 1, 1);
+    for (const cy of CABLE_HEIGHTS) {
+      dummy.position.set(t.x, t.y + cy, t.z);
+      dummy.rotation.set(0, t.rotY, 0);
       dummy.updateMatrix();
-      perimArchInst.setMatrixAt(idx, dummy.matrix);
-    });
-    perimArchInst.instanceMatrix.needsUpdate = true;
-    group.add(perimArchInst);
-  }
+      fenceInsulInst.setMatrixAt(insulIdx++, dummy.matrix);
+    }
+  });
+  fencePostInst.instanceMatrix.needsUpdate = true;
+  fenceArmInst.instanceMatrix.needsUpdate = true;
+  fenceBeaconInst.instanceMatrix.needsUpdate = true;
+  fenceInsulInst.instanceMatrix.needsUpdate = true;
+  group.add(fencePostInst, fenceArmInst, fenceBeaconInst, fenceInsulInst);
+
+  // Low reinforced footing plinth + 8 see-through horizontal high-tension electric cables + 10,000V placards
+  const fencePlinthInst = new THREE.InstancedMesh(fencePlinthGeo, stonePillarMat, solidWalls.length);
+  const fenceCableInst = new THREE.InstancedMesh(
+    fenceCableGeo,
+    fenceCableMat,
+    solidWalls.length * CABLE_HEIGHTS.length
+  );
+  const fenceSignInst = new THREE.InstancedMesh(fenceSignGeo, hazardStripeMat, solidWalls.length);
+  let cableIdx = 0;
+  solidWalls.forEach((w, idx) => {
+    dummy.position.set(w.x, w.y + 0.55, w.z);
+    dummy.rotation.set(0, w.rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    fencePlinthInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(w.x, w.y + 5.2, w.z);
+    dummy.rotation.set(0, w.rotY, 0);
+    dummy.updateMatrix();
+    fenceSignInst.setMatrixAt(idx, dummy.matrix);
+
+    for (const cy of CABLE_HEIGHTS) {
+      dummy.position.set(w.x, w.y + cy, w.z);
+      dummy.rotation.set(0, w.rotY, 0);
+      dummy.updateMatrix();
+      fenceCableInst.setMatrixAt(cableIdx++, dummy.matrix);
+    }
+  });
+  fencePlinthInst.instanceMatrix.needsUpdate = true;
+  fenceCableInst.instanceMatrix.needsUpdate = true;
+  fenceSignInst.instanceMatrix.needsUpdate = true;
+  group.add(fencePlinthInst, fenceCableInst, fenceSignInst);
 
   // =========================================================================
-  // 2. GIGANTIC AUTOMATED HORIZONTAL UPPER ROOF DOORS (CLOSE AT NIGHT, OPEN AT MORNING!)
-  //    Two colossal semi-circular horizontal armored steel roof leaves spanning
-  //    the ENTIRE Dinosaur Island top (r = 218m, y = 40.0m) atop the 360° boundary wall!
+  // 2. AUTOMATED HORIZONTAL UPPER ROOF DOORS (Hidden completely when open so sky stays pure!)
   // =========================================================================
-  const ROOF_R = WALL_R + 6.0; // 218m radius -> covers full 436m interior roof span!
+  const ROOF_R = WALL_R + 6.0;
   const ROOF_Y = DINOSAUR_ROOF_DOOR_Y;
 
-  const gantryRingGeo = new THREE.TorusGeometry(WALL_R, 2.2, 8, 64);
+  const roofGantryGroup = new THREE.Group();
+  const gantryRingGeo = new THREE.TorusGeometry(WALL_R, 1.4, 8, 64);
   gantryRingGeo.rotateX(Math.PI / 2);
-  const slideTrackGeo = new THREE.BoxGeometry(ROOF_R * 2.18, 2.4, 4.0);
+  const slideTrackGeo = new THREE.BoxGeometry(ROOF_R * 2.18, 1.6, 2.8);
   disposables.push(gantryRingGeo, slideTrackGeo);
 
   const gantryRing = new THREE.Mesh(gantryRingGeo, darkSteelMat);
   gantryRing.position.set(ix, ROOF_Y - 0.6, iz);
-  group.add(gantryRing);
+  roofGantryGroup.add(gantryRing);
 
   for (const trackZ of [-ROOF_R * 0.62, ROOF_R * 0.62]) {
     const trackBeam = new THREE.Mesh(slideTrackGeo, darkSteelMat);
-    trackBeam.position.set(ix, ROOF_Y + 1.8, iz + trackZ);
-    group.add(trackBeam);
+    trackBeam.position.set(ix, ROOF_Y + 1.4, iz + trackZ);
+    roofGantryGroup.add(trackBeam);
   }
+  roofGantryGroup.visible = false;
+  group.add(roofGantryGroup);
 
   const buildHorizontalRoofLeaf = (side: -1 | 1): THREE.Group => {
     const leafGroup = new THREE.Group();
@@ -1624,6 +1696,83 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     group.add(crag);
   }
 
+  // Volcanic rock crag spires crowning all 7 equally distributed prehistoric mountain peaks!
+  const mountainPeakCrags: ReadonlyArray<[number, number, number]> = [
+    [-94, 128, 1.65],
+    [104, 118, 1.85],
+    [-148, 24, 1.7],
+    [148, 26, 1.8],
+    [-118, -118, 1.75],
+    [126, -124, 1.7],
+    [-32, 34, 1.2],
+  ];
+  for (const [mlx, mlz, sc] of mountainPeakCrags) {
+    const mx = ix + mlx;
+    const mz = iz + mlz;
+    const my = groundHeightAt(mx, mz);
+    const mainPeak = new THREE.Mesh(wfBoulderGeo, cliffRockMat);
+    mainPeak.position.set(mx, my - 1.2, mz);
+    mainPeak.scale.set(sc * 1.55, sc * 1.35, sc * 1.4);
+    mainPeak.rotation.y = (mlx + mlz) * 0.05;
+    group.add(mainPeak);
+
+    const shoulder = new THREE.Mesh(wfBoulderGeo, cliffRockMat);
+    shoulder.position.set(mx + sc * 6.5, my - 3.8, mz - sc * 4.5);
+    shoulder.scale.set(sc * 1.1, sc * 0.95, sc * 1.15);
+    shoulder.rotation.y = (mlx - mlz) * 0.07;
+    group.add(shoulder);
+  }
+
+  // Iconic Movie-Inspired T-Rex Canyon Paddock See-Through Electric Fence Line along the Tour Road!
+  const paddockFencePts: ReadonlyArray<[number, number]> = [
+    [36, 78],
+    [48, 64],
+    [58, 48],
+    [68, 32],
+    [78, 16],
+  ];
+  const paddockPostGeo = new THREE.BoxGeometry(0.45, 9.8, 0.52);
+  const paddockWireGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.0, 5);
+  paddockWireGeo.rotateZ(Math.PI / 2);
+  disposables.push(paddockPostGeo, paddockWireGeo);
+  for (let pi = 0; pi < paddockFencePts.length; pi++) {
+    const [plx, plz] = paddockFencePts[pi];
+    const pwx = ix + plx;
+    const pwz = iz + plz;
+    const pwy = groundHeightAt(pwx, pwz);
+    const post = new THREE.Mesh(paddockPostGeo, fenceSteelMat);
+    post.position.set(pwx, pwy + 4.9, pwz);
+    group.add(post);
+    const beacon = new THREE.Mesh(fenceBeaconGeo, fenceBeaconMat);
+    beacon.position.set(pwx, pwy + 10.1, pwz);
+    group.add(beacon);
+
+    if (pi < paddockFencePts.length - 1) {
+      const [nlx, nlz] = paddockFencePts[pi + 1];
+      const nwx = ix + nlx;
+      const nwz = iz + nlz;
+      const nwy = groundHeightAt(nwx, nwz);
+      const span = Math.hypot(nwx - pwx, nwz - pwz);
+      const yaw = -Math.atan2(nwz - pwz, nwx - pwx);
+      const midX = (pwx + nwx) * 0.5;
+      const midZ = (pwz + nwz) * 0.5;
+      const midY = (pwy + nwy) * 0.5;
+      for (const wy of [2.0, 3.6, 5.2, 6.8, 8.4]) {
+        const wire = new THREE.Mesh(paddockWireGeo, fenceCableMat);
+        wire.position.set(midX, midY + wy, midZ);
+        wire.rotation.y = yaw;
+        wire.scale.set(span, 1, 1);
+        group.add(wire);
+      }
+      if (pi === 1 || pi === 2) {
+        const warnSign = new THREE.Mesh(fenceSignGeo, hazardStripeMat);
+        warnSign.position.set(midX, midY + 4.2, midZ);
+        warnSign.rotation.y = yaw;
+        group.add(warnSign);
+      }
+    }
+  }
+
   // 4 Walkable Timber Suspension Bridges spanning the 1 KM Flowing Forest River!
   const bridgePlankGeo = new THREE.BoxGeometry(1, 0.36, 7.0);
   const bridgePostGeo = new THREE.CylinderGeometry(0.2, 0.24, 3.8, 8);
@@ -2158,8 +2307,18 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     return { root, bodyPivot, leftLeg, rightLeg, tail, wingL, wingR, jaw, eyeMat };
   };
 
-  const rexRig = buildSculptedDinoRig(SSJ_DINOSAUR_SPECIES[0]);
+  // Stage 1 Representative Dinosaur Visual Proof: Hero Roaming Tyrannosaurus rex ("Rexy")
+  const rexRig = createAnatomicalTrexRig({
+    scale: 1.95,
+    dorsalHex: 0x3b472d,
+    flankHex: 0x5c6844,
+    stripeHex: 0x262d1e,
+    bellyHex: 0x998e6e,
+    castShadow: !isSoftwareGl,
+    seed: 2026,
+  });
   group.add(rexRig.root);
+  disposables.push(rexRig);
 
   const ambientDinos: AnimatedAmbientDino[] = [];
   for (let i = 1; i < SSJ_DINOSAUR_SPECIES.length; i++) {
@@ -2347,178 +2506,456 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   group.add(tracerMesh, muzzleMesh);
 
   // =========================================================================
-  // 13. OPEN SUNLIT SAFARI PARKLAND (SPARSE PERIMETER GROVES, ZERO BLOCKING PINE WALLS!)
+  // 13. LUSH PRIMEVAL DINOSAUR RAINFOREST (MULTI-LAYER CANOPY, REAL PALMS, GIANT FERNS & UNDERGROWTH)
   // =========================================================================
   const wildLocalX = WILDLIFE_FOREST_SANCTUARY_CENTER.x - ix;
   const wildLocalZ = WILDLIFE_FOREST_SANCTUARY_CENTER.z - iz;
 
-  const isClearing = (lx: number, lz: number): boolean => {
+  const isClearing = (lx: number, lz: number, allowUndergrowth = false): boolean => {
     const wx = ix + lx;
     const wz = iz + lz;
     const r = Math.hypot(lx, lz);
-    // Keep the vast central savanna valley (r < 118m) completely open so animals & herds are clearly visible!
-    if (r < 118) return true;
-    if (r > DINOSAUR_PERIMETER_WALL_RADIUS - 16) return true; // Keep 360° perimeter wall & patrol road clear
+    if (r > DINOSAUR_PERIMETER_WALL_RADIUS - 14) return true; // Keep 360° perimeter wall & patrol road clear
     for (const g of DINOSAUR_PERIMETER_GATES) {
-      if (Math.hypot(lx - g.lx, lz - g.lz) < 42) return true; // Keep all 4 monumental gates wide open
+      if (Math.hypot(lx - g.lx, lz - g.lz) < (allowUndergrowth ? 24 : 30)) return true;
     }
-    // Keep ALL 8 procedural-wave clearings completely tree-free so no tree blocks wildlife!
+    // Keep compact forest glades open around dino hubs so dinosaurs emerge dramatically from the trees
     for (const cl of DINOSAUR_ISLAND_CLEARINGS) {
-      if (Math.hypot(lx - cl.localX, lz - cl.localZ) < cl.radius + 8) return true;
+      const clearR = allowUndergrowth ? Math.max(7, cl.radius * 0.42) : Math.max(11, cl.radius * 0.62);
+      if (Math.hypot(lx - cl.localX, lz - cl.localZ) < clearR) return true;
     }
-    // Keep ALL defined animal walk/run movement path waypoints completely clear!
-    for (const path of SANCTUARY_MOVEMENT_PATHS) {
-      for (const wp of path.localWaypoints) {
-        if (Math.hypot(lx - wp.lx, lz - wp.lz) < 22) return true;
+    // Keep narrow forest game trails clear along animal waypoints (trees frame both sides!)
+    if (!allowUndergrowth) {
+      for (const path of SANCTUARY_MOVEMENT_PATHS) {
+        for (const wp of path.localWaypoints) {
+          if (Math.hypot(lx - wp.lx, lz - wp.lz) < 8.5) return true;
+        }
       }
     }
-    if (distanceToDinosaurTriangleTrack(wx, wz) < 16.0) return true; // Keep Grand Triangle Track wide & scenic!
-    if (Math.abs(lx) < 52 && lz > 85 && lz < 232) return true; // Wide-open South Grand Promenade & Safari Avenue
-    if (Math.hypot(lx, lz - 112) < 34) return true; // Rotunda Visitor Center
-    if (Math.hypot(lx + 72, lz - 84) < 26) return true; // Park Hostel
-    if (Math.hypot(lx + 94, lz + 74) < 22) return true; // Glass Pavilion
-    if (Math.hypot(lx + 24, lz + 124) < 22) return true; // Genomic Lab
-    if (Math.hypot(lx + 34, lz - 182) < 22) return true; // Helipad clearing
-    if (Math.hypot(lx - wildLocalX, lz - wildLocalZ) < 38) return true; // Wildlife Valley
-    if (Math.hypot(lx - 44, lz + 176) < 30) return true; // Northern waterfall massif
-    if (dinoCrystalLakeNormDist(wx, wz) < 1.32) return true; // Scenic Crystal Lake & shoreline overlook
+    if (distanceToDinosaurTriangleTrack(wx, wz) < (allowUndergrowth ? 6.4 : 9.4)) return true;
+    // Narrow organic forest entry trail inside South Gate (trees & giant ferns frame BOTH sides right inside!)
+    if (Math.abs(lx) < (allowUndergrowth ? 6.5 : 10.5) && lz > 136 && lz < 232) return true;
+    // North Backside Visitor Avenue leading from North Water Gate to Visitor Rotunda
+    if (Math.abs(lx) < (allowUndergrowth ? 11 : 16) && lz < -84 && lz > -226) return true;
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.skeletonMuseum.lx, lz - SSJ_ISLAND_LANDMARKS.skeletonMuseum.lz) < 26) return true; // Rotunda Visitor Center (North Backside)
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.hostelPlaza.lx, lz - SSJ_ISLAND_LANDMARKS.hostelPlaza.lz) < 21) return true; // Park Hostel
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.glassPavilion.lx, lz - SSJ_ISLAND_LANDMARKS.glassPavilion.lz) < 18) return true; // Glass Pavilion
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.researchLab.lx, lz - SSJ_ISLAND_LANDMARKS.researchLab.lz) < 18) return true; // Genomic Lab
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.helipad.lx, lz - SSJ_ISLAND_LANDMARKS.helipad.lz) < 18) return true; // Helipad clearing
+    if (Math.hypot(lx - wildLocalX, lz - wildLocalZ) < 18) return true; // Sanctuary glade
+    if (Math.hypot(lx - SSJ_ISLAND_LANDMARKS.waterfallCliff.lx, lz - SSJ_ISLAND_LANDMARKS.waterfallCliff.lz) < 24) return true; // Northern waterfall massif
+    if (dinoCrystalLakeNormDist(wx, wz) < (allowUndergrowth ? 1.03 : 1.1)) return true; // Crystal Lake water
     if (lz >= DINOSAUR_RIVER_START_LZ - 6 && lz <= DINOSAUR_RIVER_END_LZ + 6) {
-      if (Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + 9.0) return true;
+      const riverPad = allowUndergrowth ? 2.6 : 5.2;
+      if (Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + riverPad) return true;
     }
+    // Keep the Western Scenic Tributary River & West Front Welcome Fountain Plaza clear of trees!
+    if (lx >= DINOSAUR_WEST_RIVER_START_LX - 6 && lx <= DINOSAUR_WEST_RIVER_END_LX + 6) {
+      const wrPad = allowUndergrowth ? 2.8 : 5.6;
+      if (Math.abs(lz - ssjWestRiverLocalZ(lx)) < ssjWestRiverHalfWidth(lx) + wrPad) return true;
+    }
+    if (Math.hypot(lx + 150, lz + 45) < (allowUndergrowth ? 24 : 32)) return true;
     return false;
   };
 
-  const pineSpots: Array<[number, number, number]> = [];
-  const palmSpots: Array<[number, number, number]> = [];
-  const fernSpots: Array<[number, number, number]> = [];
+  // Helper: build a merged multi-frond tropical rosette geometry (for realistic splayed palms & giant tree ferns)
+  const buildRosetteGeo = (
+    frondCount: number,
+    frondLength: number,
+    frondWidth: number,
+    droop: number,
+    archUp: number
+  ): THREE.BufferGeometry => {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const segs = 4;
+    for (let f = 0; f < frondCount; f++) {
+      const yaw = (f / frondCount) * Math.PI * 2 + (f % 2) * 0.14;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const px = -sinY;
+      const pz = cosY;
 
-  // Sparse, airy savanna perimeter accents (~85% fewer trees than before so creatures take center stage!)
-  for (let i = 0; i < 160; i++) {
+      for (let s = 0; s < segs; s++) {
+        const t0 = s / segs;
+        const t1 = (s + 1) / segs;
+        const r0 = t0 * frondLength;
+        const r1 = t1 * frondLength;
+        const y0 = Math.sin(t0 * Math.PI * 0.72) * archUp - t0 * t0 * droop;
+        const y1 = Math.sin(t1 * Math.PI * 0.72) * archUp - t1 * t1 * droop;
+        const w0 = frondWidth * Math.sin(Math.max(0.08, t0) * Math.PI * 0.88);
+        const w1 = frondWidth * Math.sin(Math.min(0.98, t1) * Math.PI * 0.92) * (s === segs - 1 ? 0.12 : 1);
+
+        const x0L = cosY * r0 - px * w0;
+        const z0L = sinY * r0 - pz * w0;
+        const x0R = cosY * r0 + px * w0;
+        const z0R = sinY * r0 + pz * w0;
+        const x1L = cosY * r1 - px * w1;
+        const z1L = sinY * r1 - pz * w1;
+        const x1R = cosY * r1 + px * w1;
+        const z1R = sinY * r1 + pz * w1;
+
+        positions.push(
+          x0L, y0, z0L,
+          x1L, y1, z1L,
+          x1R, y1, z1R,
+          x0L, y0, z0L,
+          x1R, y1, z1R,
+          x0R, y0, z0R
+        );
+        for (let k = 0; k < 6; k++) {
+          normals.push(0, 1, 0);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const redwoodSpots: Array<[number, number, number]> = [];
+  const banyanSpots: Array<[number, number, number]> = [];
+  const palmSpots: Array<[number, number, number]> = [];
+  const treeFernSpots: Array<[number, number, number]> = [];
+  const floorFernSpots: Array<[number, number, number]> = [];
+  const heliconiaSpots: Array<[number, number, number]> = [];
+
+  // Dense multi-layered prehistoric rainforest spanning the ENTIRE island interior & ridges!
+  const TOTAL_CANOPY_CANDIDATES = 1280;
+  for (let i = 0; i < TOTAL_CANOPY_CANDIDATES; i++) {
     const ang = (i * 2.3999632) % (Math.PI * 2);
-    const rad = 118 + Math.sqrt((i + 0.5) / 160) * (DINOSAUR_PERIMETER_WALL_RADIUS - 136);
+    const rad = 14 + Math.sqrt((i + 0.5) / TOTAL_CANOPY_CANDIDATES) * (DINOSAUR_PERIMETER_WALL_RADIUS - 28);
     const lx = Math.cos(ang) * rad;
     const lz = Math.sin(ang) * rad;
-    if (isClearing(lx, lz)) continue;
+    if (isClearing(lx, lz, false)) continue;
 
     const wx = ix + lx;
     const wz = iz + lz;
-    const sc = 0.85 + (i % 4) * 0.16;
-    if (i % 3 === 0) {
-      // Open tall tropical palms (thin trunks, zero eye-level foliage blockage!)
-      palmSpots.push([wx, wz, sc * 0.95]);
-    } else if (i % 3 === 1) {
-      // Low ground ferns (keeps horizon 100% open!)
-      fernSpots.push([wx, wz, 0.85 + (i % 3) * 0.25]);
+    const sc = 0.82 + ((i * 37) % 100) / 100 * 0.62;
+    const nearWater =
+      dinoCrystalLakeNormDist(wx, wz) < 1.38 ||
+      (lz >= DINOSAUR_RIVER_START_LZ &&
+        lz <= DINOSAUR_RIVER_END_LZ &&
+        Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + 22);
+
+    if (nearWater && i % 2 === 0) {
+      palmSpots.push([wx, wz, sc * 0.96]);
+    } else if (i % 7 === 0 || i % 7 === 3) {
+      redwoodSpots.push([wx, wz, sc * 1.15]);
+    } else if (i % 7 === 1 || i % 7 === 4) {
+      banyanSpots.push([wx, wz, sc]);
+    } else if (i % 7 === 2) {
+      palmSpots.push([wx, wz, sc * 0.92]);
     } else {
-      pineSpots.push([wx, wz, sc]);
+      treeFernSpots.push([wx, wz, 0.8 + (i % 5) * 0.18]);
     }
   }
 
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.44, 6.2, 6);
-  const lowerCanopyGeo = new THREE.ConeGeometry(2.6, 6.8, 7);
-  const upperCanopyGeo = new THREE.ConeGeometry(1.85, 5.2, 7);
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 9.2, 6);
-  const palmCrownGeo = new THREE.ConeGeometry(3.8, 1.9, 7);
-  const fernGeo = new THREE.ConeGeometry(2.1, 1.05, 6);
+  // Lush rainforest floor undergrowth (sword ferns + exotic tropical red/amber heliconia) framing trails & groves
+  const UNDERGROWTH_CANDIDATES = 960;
+  for (let i = 0; i < UNDERGROWTH_CANDIDATES; i++) {
+    const ang = (i * 2.3999632 + 0.42) % (Math.PI * 2);
+    const rad = 10 + Math.sqrt((i + 0.5) / UNDERGROWTH_CANDIDATES) * (DINOSAUR_PERIMETER_WALL_RADIUS - 24);
+    const lx = Math.cos(ang) * rad;
+    const lz = Math.sin(ang) * rad;
+    if (isClearing(lx, lz, true)) continue;
+    const wx = ix + lx;
+    const wz = iz + lz;
+    const sc = 0.72 + ((i * 53) % 100) / 100 * 0.7;
+    if (i % 6 === 0) {
+      heliconiaSpots.push([wx, wz, sc * 0.85]);
+    } else {
+      floorFernSpots.push([wx, wz, sc]);
+    }
+  }
+
+  // Shared procedural rainforest geometries
+  const redwoodTrunkGeo = new THREE.CylinderGeometry(0.32, 0.78, 12.0, 7);
+  const redwoodLowerGeo = new THREE.ConeGeometry(4.1, 7.6, 8);
+  const redwoodMidGeo = new THREE.ConeGeometry(3.2, 6.4, 8);
+  const redwoodTopGeo = new THREE.ConeGeometry(2.1, 5.2, 7);
+
+  const banyanTrunkGeo = new THREE.CylinderGeometry(0.45, 0.96, 7.6, 7);
+  const banyanCrownMainGeo = new THREE.DodecahedronGeometry(4.2, 1);
+  banyanCrownMainGeo.scale(1.28, 0.62, 1.18);
+  const banyanCrownSideGeo = new THREE.DodecahedronGeometry(2.85, 1);
+  banyanCrownSideGeo.scale(1.22, 0.65, 1.15);
+
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.18, 0.38, 10.6, 6);
+  const palmCrownGeo = buildRosetteGeo(7, 4.6, 0.72, 1.95, 1.35);
+
+  const treeFernTrunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 3.2, 6);
+  const treeFernCrownGeo = buildRosetteGeo(7, 2.75, 0.48, 0.85, 0.95);
+  const floorFernGeo = buildRosetteGeo(6, 1.95, 0.42, 0.32, 0.88);
+  const heliconiaGeo = new THREE.ConeGeometry(0.42, 1.35, 5);
   const rockGeo = new THREE.DodecahedronGeometry(2.1, 0);
+
+  // Textured PBR foliage materials so per-instance setColorAt paints rich dappled sunlit/shaded emerald hues
+  const foliageDetailTex = createDinoFoliageTexture();
+  disposables.push(foliageDetailTex);
+  const forestCanopyTintMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: foliageDetailTex,
+    roughness: 0.78,
+    metalness: 0.02,
+  });
+  const forestPalmTintMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: foliageDetailTex,
+    roughness: 0.72,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const forestBarkTintMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.02 });
+  const heliconiaTintMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48, metalness: 0.04 });
+
   disposables.push(
-    trunkGeo,
-    lowerCanopyGeo,
-    upperCanopyGeo,
+    redwoodTrunkGeo,
+    redwoodLowerGeo,
+    redwoodMidGeo,
+    redwoodTopGeo,
+    banyanTrunkGeo,
+    banyanCrownMainGeo,
+    banyanCrownSideGeo,
     palmTrunkGeo,
     palmCrownGeo,
-    fernGeo,
-    rockGeo
+    treeFernTrunkGeo,
+    treeFernCrownGeo,
+    floorFernGeo,
+    heliconiaGeo,
+    rockGeo,
+    forestCanopyTintMat,
+    forestPalmTintMat,
+    forestBarkTintMat,
+    heliconiaTintMat
   );
 
-  if (pineSpots.length > 0) {
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, pineTrunkMat, pineSpots.length);
-    const lowerCanopyInst = new THREE.InstancedMesh(lowerCanopyGeo, pineLeafMat, pineSpots.length);
-    const upperCanopyInst = new THREE.InstancedMesh(upperCanopyGeo, pineCrownMat, pineSpots.length);
-    pineSpots.forEach(([px, pz, sc], idx) => {
+  const instColor = new THREE.Color();
+  const redwoodPalette = [0x164a28, 0x1d5b30, 0x226635, 0x18522e, 0x2a6d38];
+  const banyanPalette = [0x1f622c, 0x297233, 0x337c34, 0x1d582b, 0x3d8438];
+  const palmPalette = [0x2b7e34, 0x368c3a, 0x256f30, 0x41963c];
+  const fernPalette = [0x2c7a32, 0x3a8d38, 0x489b3b, 0x23682a];
+  const barkPalette = [0x4b3320, 0x583c24, 0x3e2a1b, 0x523926];
+  const blossomPalette = [0xd9462f, 0xea7a23, 0xf59e0b, 0xc83748];
+
+  // 13A. Towering 3-Tier Prehistoric Giant Redwoods & Conifers
+  if (redwoodSpots.length > 0) {
+    const trunkInst = new THREE.InstancedMesh(redwoodTrunkGeo, forestBarkTintMat, redwoodSpots.length);
+    const lowerInst = new THREE.InstancedMesh(redwoodLowerGeo, forestCanopyTintMat, redwoodSpots.length);
+    const midInst = new THREE.InstancedMesh(redwoodMidGeo, forestCanopyTintMat, redwoodSpots.length);
+    const topInst = new THREE.InstancedMesh(redwoodTopGeo, forestCanopyTintMat, redwoodSpots.length);
+    redwoodSpots.forEach(([px, pz, sc], idx) => {
       const py = groundHeightAt(px, pz);
-      dummy.position.set(px, py + 3.1 * sc, pz);
-      dummy.rotation.set(0, idx * 0.9, 0);
+      const rotY = idx * 0.91;
+      dummy.position.set(px, py + 5.8 * sc, pz);
+      dummy.rotation.set(0, rotY, 0);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       trunkInst.setMatrixAt(idx, dummy.matrix);
+      trunkInst.setColorAt(idx, instColor.setHex(barkPalette[idx % barkPalette.length]));
 
-      dummy.position.set(px, py + 7.6 * sc, pz);
+      dummy.position.set(px, py + 9.4 * sc, pz);
       dummy.updateMatrix();
-      lowerCanopyInst.setMatrixAt(idx, dummy.matrix);
+      lowerInst.setMatrixAt(idx, dummy.matrix);
+      lowerInst.setColorAt(idx, instColor.setHex(redwoodPalette[idx % redwoodPalette.length]));
 
-      dummy.position.set(px, py + 11.0 * sc, pz);
+      dummy.position.set(px, py + 13.6 * sc, pz);
+      dummy.rotation.set(0, rotY + 0.5, 0);
       dummy.updateMatrix();
-      upperCanopyInst.setMatrixAt(idx, dummy.matrix);
+      midInst.setMatrixAt(idx, dummy.matrix);
+      midInst.setColorAt(idx, instColor.setHex(redwoodPalette[(idx + 1) % redwoodPalette.length]));
+
+      dummy.position.set(px, py + 17.2 * sc, pz);
+      dummy.rotation.set(0, rotY + 1.1, 0);
+      dummy.updateMatrix();
+      topInst.setMatrixAt(idx, dummy.matrix);
+      topInst.setColorAt(idx, instColor.setHex(redwoodPalette[(idx + 2) % redwoodPalette.length]));
     });
-    trunkInst.instanceMatrix.needsUpdate = true;
-    lowerCanopyInst.instanceMatrix.needsUpdate = true;
-    upperCanopyInst.instanceMatrix.needsUpdate = true;
-    group.add(trunkInst, lowerCanopyInst, upperCanopyInst);
+    for (const m of [trunkInst, lowerInst, midInst, topInst]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
   }
 
+  // 13B. Broad-Canopy Ancient Jungle Banyan Trees (creates true overhead rainforest canopy!)
+  if (banyanSpots.length > 0) {
+    const bTrunkInst = new THREE.InstancedMesh(banyanTrunkGeo, forestBarkTintMat, banyanSpots.length);
+    const bMainInst = new THREE.InstancedMesh(banyanCrownMainGeo, forestCanopyTintMat, banyanSpots.length);
+    const bSideAInst = new THREE.InstancedMesh(banyanCrownSideGeo, forestCanopyTintMat, banyanSpots.length);
+    const bSideBInst = new THREE.InstancedMesh(banyanCrownSideGeo, forestCanopyTintMat, banyanSpots.length);
+    banyanSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      const yaw = idx * 1.47;
+      const leanX = Math.sin(idx * 2.1) * 0.06;
+      const leanZ = Math.cos(idx * 1.7) * 0.06;
+
+      dummy.position.set(px, py + 3.6 * sc, pz);
+      dummy.rotation.set(leanX, yaw, leanZ);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      bTrunkInst.setMatrixAt(idx, dummy.matrix);
+      bTrunkInst.setColorAt(idx, instColor.setHex(barkPalette[(idx + 1) % barkPalette.length]));
+
+      dummy.position.set(px, py + 8.6 * sc, pz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      bMainInst.setMatrixAt(idx, dummy.matrix);
+      bMainInst.setColorAt(idx, instColor.setHex(banyanPalette[idx % banyanPalette.length]));
+
+      dummy.position.set(px + Math.cos(yaw) * 2.9 * sc, py + 7.5 * sc, pz + Math.sin(yaw) * 2.9 * sc);
+      dummy.rotation.set(0, yaw + 1.2, 0);
+      dummy.scale.set(sc * 0.92, sc * 0.92, sc * 0.92);
+      dummy.updateMatrix();
+      bSideAInst.setMatrixAt(idx, dummy.matrix);
+      bSideAInst.setColorAt(idx, instColor.setHex(banyanPalette[(idx + 2) % banyanPalette.length]));
+
+      dummy.position.set(
+        px + Math.cos(yaw + 2.3) * 2.6 * sc,
+        py + 8.0 * sc,
+        pz + Math.sin(yaw + 2.3) * 2.6 * sc
+      );
+      dummy.rotation.set(0, yaw + 2.4, 0);
+      dummy.scale.set(sc * 0.85, sc * 0.85, sc * 0.85);
+      dummy.updateMatrix();
+      bSideBInst.setMatrixAt(idx, dummy.matrix);
+      bSideBInst.setColorAt(idx, instColor.setHex(banyanPalette[(idx + 3) % banyanPalette.length]));
+    });
+    for (const m of [bTrunkInst, bMainInst, bSideAInst, bSideBInst]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+  }
+
+  // 13C. Splayed Multi-Frond Prehistoric Jungle Palms
   if (palmSpots.length > 0) {
-    const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, pineTrunkMat, palmSpots.length);
-    const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, palmFrondMat, palmSpots.length);
+    const palmTrunkInst = new THREE.InstancedMesh(palmTrunkGeo, forestBarkTintMat, palmSpots.length);
+    const palmCrownInst = new THREE.InstancedMesh(palmCrownGeo, forestPalmTintMat, palmSpots.length);
     palmSpots.forEach(([px, pz, sc], idx) => {
       const py = groundHeightAt(px, pz);
-      dummy.position.set(px, py + 4.5 * sc, pz);
-      dummy.rotation.set(0.08, idx * 1.3, 0.06);
+      const yaw = idx * 1.37;
+      const tiltX = Math.cos(yaw) * 0.14;
+      const tiltZ = Math.sin(yaw) * 0.14;
+      dummy.position.set(px, py + 5.1 * sc, pz);
+      dummy.rotation.set(tiltX, yaw, tiltZ);
       dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       palmTrunkInst.setMatrixAt(idx, dummy.matrix);
+      palmTrunkInst.setColorAt(idx, instColor.setHex(barkPalette[(idx + 2) % barkPalette.length]));
 
-      dummy.position.set(px, py + 9.2 * sc, pz);
-      dummy.rotation.set(Math.PI, idx * 1.3, 0);
+      dummy.position.set(px + Math.sin(tiltZ) * -4.2 * sc, py + 10.1 * sc, pz + Math.sin(tiltX) * 4.2 * sc);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc, sc);
       dummy.updateMatrix();
       palmCrownInst.setMatrixAt(idx, dummy.matrix);
+      palmCrownInst.setColorAt(idx, instColor.setHex(palmPalette[idx % palmPalette.length]));
     });
-    palmTrunkInst.instanceMatrix.needsUpdate = true;
-    palmCrownInst.instanceMatrix.needsUpdate = true;
-    group.add(palmTrunkInst, palmCrownInst);
+    for (const m of [palmTrunkInst, palmCrownInst]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
   }
 
-  if (fernSpots.length > 0) {
-    const fernInst = new THREE.InstancedMesh(fernGeo, fernMat, fernSpots.length);
-    fernSpots.forEach(([px, pz, sc], idx) => {
+  // 13D. Giant Prehistoric Cycad Tree Ferns (Mid-story jungle layer)
+  if (treeFernSpots.length > 0) {
+    const tfTrunkInst = new THREE.InstancedMesh(treeFernTrunkGeo, forestBarkTintMat, treeFernSpots.length);
+    const tfCrownInst = new THREE.InstancedMesh(treeFernCrownGeo, forestPalmTintMat, treeFernSpots.length);
+    treeFernSpots.forEach(([px, pz, sc], idx) => {
       const py = groundHeightAt(px, pz);
-      dummy.position.set(px, py + 0.48 * sc, pz);
-      dummy.rotation.set(0, idx * 1.1, 0);
-      dummy.scale.set(sc * 1.15, sc * 0.78, sc * 1.15);
+      const yaw = idx * 1.13;
+      dummy.position.set(px, py + 1.55 * sc, pz);
+      dummy.rotation.set(0.05, yaw, -0.04);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      tfTrunkInst.setMatrixAt(idx, dummy.matrix);
+      tfTrunkInst.setColorAt(idx, instColor.setHex(barkPalette[idx % barkPalette.length]));
+
+      dummy.position.set(px, py + 3.05 * sc, pz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      tfCrownInst.setMatrixAt(idx, dummy.matrix);
+      tfCrownInst.setColorAt(idx, instColor.setHex(fernPalette[idx % fernPalette.length]));
+    });
+    for (const m of [tfTrunkInst, tfCrownInst]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+  }
+
+  // 13E. Dense Jungle Floor Ferns & Tropical Heliconia Blossoms
+  if (floorFernSpots.length > 0) {
+    const fernInst = new THREE.InstancedMesh(floorFernGeo, forestPalmTintMat, floorFernSpots.length);
+    floorFernSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      dummy.position.set(px, py + 0.08, pz);
+      dummy.rotation.set(0, idx * 1.19, 0);
+      dummy.scale.set(sc * 1.15, sc * 0.9, sc * 1.15);
       dummy.updateMatrix();
       fernInst.setMatrixAt(idx, dummy.matrix);
+      fernInst.setColorAt(idx, instColor.setHex(fernPalette[idx % fernPalette.length]));
     });
     fernInst.instanceMatrix.needsUpdate = true;
+    if (fernInst.instanceColor) fernInst.instanceColor.needsUpdate = true;
+    fernInst.computeBoundingSphere();
     group.add(fernInst);
   }
 
-  // Natural scenic mossy logs (keep tree branches/vines cleared so nothing obstructs creature views!)
-  const fallenLogGeo = new THREE.CylinderGeometry(0.42, 0.48, 5.8, 6);
-  disposables.push(fallenLogGeo);
+  if (heliconiaSpots.length > 0) {
+    const hInst = new THREE.InstancedMesh(heliconiaGeo, heliconiaTintMat, heliconiaSpots.length);
+    heliconiaSpots.forEach(([px, pz, sc], idx) => {
+      const py = groundHeightAt(px, pz);
+      dummy.position.set(px, py + 0.65 * sc, pz);
+      dummy.rotation.set(0.12, idx * 1.7, -0.08);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      hInst.setMatrixAt(idx, dummy.matrix);
+      hInst.setColorAt(idx, instColor.setHex(blossomPalette[idx % blossomPalette.length]));
+    });
+    hInst.instanceMatrix.needsUpdate = true;
+    if (hInst.instanceColor) hInst.instanceColor.needsUpdate = true;
+    hInst.computeBoundingSphere();
+    group.add(hInst);
+  }
 
   // Fallen Mossy Jungle Logs & Hollow Trunks scattered naturally across the forest floor
+  const fallenLogGeo = new THREE.CylinderGeometry(0.42, 0.52, 6.2, 6);
+  disposables.push(fallenLogGeo);
   const logSpots: Array<[number, number, number, number]> = [];
-  for (let i = 0; i < 68; i++) {
+  for (let i = 0; i < 92; i++) {
     const ang = (i * 2.3999632 + 0.7) % (Math.PI * 2);
-    const rad = 28 + ((i * 19) % 162);
+    const rad = 18 + ((i * 19) % 176);
     const lx = Math.cos(ang) * rad;
     const lz = Math.sin(ang) * rad;
-    if (isClearing(lx, lz)) continue;
+    if (isClearing(lx, lz, false)) continue;
     logSpots.push([ix + lx, iz + lz, 0.85 + (i % 4) * 0.25, ang + 0.8]);
   }
-  const fallenLogInst = new THREE.InstancedMesh(fallenLogGeo, pineTrunkMat, logSpots.length);
-  logSpots.forEach(([lx, lz, sc, rotY], idx) => {
-    const ly = groundHeightAt(lx, lz);
-    dummy.position.set(lx, ly + 0.36 * sc, lz);
-    dummy.rotation.set(Math.PI * 0.5, rotY, 0.08);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    fallenLogInst.setMatrixAt(idx, dummy.matrix);
-  });
-  fallenLogInst.instanceMatrix.needsUpdate = true;
-  group.add(fallenLogInst);
+  if (logSpots.length > 0) {
+    const fallenLogInst = new THREE.InstancedMesh(fallenLogGeo, pineTrunkMat, logSpots.length);
+    logSpots.forEach(([lx, lz, sc, rotY], idx) => {
+      const ly = groundHeightAt(lx, lz);
+      dummy.position.set(lx, ly + 0.34 * sc, lz);
+      dummy.rotation.set(Math.PI * 0.5, rotY, 0.08);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      fallenLogInst.setMatrixAt(idx, dummy.matrix);
+    });
+    fallenLogInst.instanceMatrix.needsUpdate = true;
+    fallenLogInst.computeBoundingSphere();
+    group.add(fallenLogInst);
+  }
 
-  // Mossy Volcanic Boulders lining the 1 KM Riverbanks & Scenic Crystal Lake Shore
+  // Mossy Volcanic Boulders lining the Riverbanks, Crystal Lake Shore & Forest Groves
   const boulderSpots: Array<[number, number, number]> = [];
   for (let i = 0; i < 120; i++) {
     const t = i / 120;
@@ -2535,17 +2972,26 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     if (Math.abs(lx - ssjRiverLocalX(lz)) < ssjRiverHalfWidth(lz) + 3) continue;
     boulderSpots.push([ix + lx, iz + lz, 1.0 + (i % 3) * 0.45]);
   }
+  for (let i = 0; i < 64; i++) {
+    const ang = (i * 2.3999632 + 1.9) % (Math.PI * 2);
+    const rad = 22 + ((i * 29) % 168);
+    const lx = Math.cos(ang) * rad;
+    const lz = Math.sin(ang) * rad;
+    if (isClearing(lx, lz, false)) continue;
+    boulderSpots.push([ix + lx, iz + lz, 0.75 + (i % 4) * 0.38]);
+  }
 
   const boulderInst = new THREE.InstancedMesh(rockGeo, cliffRockMat, boulderSpots.length);
   boulderSpots.forEach(([bx, bz, sc], idx) => {
     const by = groundHeightAt(bx, bz);
-    dummy.position.set(bx, by + sc * 0.45, bz);
+    dummy.position.set(bx, by + sc * 0.42, bz);
     dummy.rotation.set(idx * 0.4, idx * 1.1, idx * 0.2);
-    dummy.scale.set(sc * 1.35, sc * 0.85, sc);
+    dummy.scale.set(sc * 1.35, sc * 0.82, sc);
     dummy.updateMatrix();
     boulderInst.setMatrixAt(idx, dummy.matrix);
   });
   boulderInst.instanceMatrix.needsUpdate = true;
+  boulderInst.computeBoundingSphere();
   group.add(boulderInst);
 
   // Glowing Prehistoric Collectibles (Amber, Fossils, Pearls)
@@ -2577,9 +3023,13 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   const update = (
     state: DinosaurIslandState,
     elapsed: number,
-    _dt: number,
+    dt: number,
     lanternStrength: number,
-    sanctuaryState?: DinoSanctuaryState
+    sanctuaryState?: DinoSanctuaryState,
+    cameraX?: number,
+    cameraY?: number,
+    cameraZ?: number,
+    tourState?: DinoIslandTourState | null
   ) => {
     // 1. Animate 1 KM Flowing Forest River, Crystal Lake & Waterfall Shader
     riverUniforms.uTime.value = elapsed;
@@ -2605,6 +3055,7 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
     const roofVisible = closeP > 0.015;
     westRoofLeaf.visible = roofVisible;
     eastRoofLeaf.visible = roofVisible;
+    roofGantryGroup.visible = roofVisible;
     roofBayLightMat.emissiveIntensity = 0.25 + lanternStrength * 1.85 * closeP;
 
     // 4. Smoothly swing ALL 4 Bigger Surrounding Perimeter Gates wide open (0 -> ±98 deg) as explorer enters!
@@ -2633,30 +3084,30 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
         ? `Close ${northRig.spec.name}`
         : `Open ${northRig.spec.name}`;
 
-    // 5. Animate Roaming T-Rex ("Rexy")
-    const rexY = groundHeightAt(state.dinoX, state.dinoZ);
-    rexRig.root.position.set(state.dinoX, Math.max(WATER_LEVEL + 0.15, rexY), state.dinoZ);
-    rexRig.root.rotation.y = state.dinoHeading;
-    const c = state.dinoCollapse;
-    rexRig.bodyPivot.rotation.z = c * (Math.PI * 0.46);
-    rexRig.bodyPivot.position.y = -c * 1.15 + (1 - c) * Math.abs(Math.sin(state.dinoRunPhase)) * 0.22;
-    const stride = (1 - c) * Math.sin(state.dinoRunPhase);
-    if (rexRig.leftLeg) rexRig.leftLeg.rotation.x = stride * 0.62;
-    if (rexRig.rightLeg) rexRig.rightLeg.rotation.x = -stride * 0.62;
-    if (rexRig.tail) rexRig.tail.rotation.y = Math.sin(elapsed * 3.8) * 0.28 * (1 - c);
-    if (rexRig.jaw) {
-      const roarOpen =
-        state.dinoRoarTimer > 0
-          ? 0.44 + Math.sin(elapsed * 18) * 0.14
-          : 0.12 + Math.sin(elapsed * 4) * 0.06;
-      rexRig.jaw.rotation.x = (1 - c) * roarOpen;
-    }
-    rexRig.eyeMat.emissiveIntensity = state.dinoAlive ? 1.8 + lanternStrength * 0.8 : 0.15;
+    // 5. Animate Hero Roaming T-Rex ("Rexy") with Stage 1 anatomical multi-joint rig, LOD & stride-locked foot placement
+    const rexY = Math.max(WATER_LEVEL + 0.15, groundHeightAt(state.dinoX, state.dinoZ));
+    rexRig.update({
+      x: state.dinoX,
+      y: rexY,
+      z: state.dinoZ,
+      heading: state.dinoHeading,
+      dt,
+      elapsed,
+      moving: state.dinoAlive && state.dinoCollapse < 0.1,
+      running: state.dinoAlive && state.dinoRoarTimer > 0,
+      roarTimer: state.dinoRoarTimer,
+      collapse: state.dinoCollapse,
+      lanternStrength,
+      alive: state.dinoAlive,
+      cameraX,
+      cameraY,
+      cameraZ,
+    });
 
-    // 6. Animate all 35+ Prehistoric Dinosaurs running actively along organic curved/figure-8 jungle trails
+    // 6. Animate all ambient Prehistoric Dinosaurs striding naturally at believable weight & pace across their zones
     for (let i = 0; i < ambientDinos.length; i++) {
       const d = ambientDinos[i];
-      const ang = elapsed * d.spec.speed * 0.42 + d.phaseOffset;
+      const ang = elapsed * d.spec.speed * 0.18 + d.phaseOffset;
       const swayR = d.spec.orbitRadius * (0.82 + 0.24 * Math.sin(ang * 1.7 + d.phaseOffset));
       const wx = ix + d.spec.localX + Math.cos(ang) * swayR;
       const wz = iz + d.spec.localZ + Math.sin(ang) * swayR + Math.sin(ang * 2.0) * (d.spec.orbitRadius * 0.22);
@@ -2737,11 +3188,12 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
       col.mesh.rotation.y = elapsed * 1.5 + col.phase;
     }
 
-    // 10. Step Multi-Scenery Living Wildlife Ecosystem & 75-Species Dinosaur Sanctuary
+    // 10. Step Multi-Scenery Living Wildlife Ecosystem, 75-Species Dinosaur Sanctuary & Island Expansion (West Bridge, Rivers, Cages, Guided Tour Fleet)
     islandWildlife.update(elapsed);
     if (sanctuaryState) {
-      sanctuaryWorld.update(sanctuaryState, elapsed);
+      sanctuaryWorld.update(sanctuaryState, elapsed, dt, cameraX, cameraY, cameraZ, lanternStrength);
     }
+    expansionWorld.update(elapsed, dt, lanternStrength, tourState);
   };
 
   // Multi-Scenery Living Wildlife Ecosystem across Dinosaur Island
@@ -2750,9 +3202,14 @@ export function buildDinosaurIslandWorld(isSoftwareGl: boolean): DinosaurIslandW
   disposables.push(islandWildlife);
 
   // Expanded 75-Species Interactive Dinosaur & Wildlife Sanctuary (26 Dinos + 36 Wildlife + 13 Ocean/Water Dinos, ZERO snakes)
-  const sanctuaryWorld = createDinoSanctuaryWorld3D();
+  const sanctuaryWorld = createDinoSanctuaryWorld3D(isSoftwareGl);
   group.add(sanctuaryWorld.root);
   disposables.push(sanctuaryWorld);
+
+  // Dinosaur Island Expansion: West Front Grand Bridge + Welcome Fountain Plaza, Western River + 3 Bridges, 5 Animal Paddock Cages & 3-Vehicle Guided Tour Fleet
+  const expansionWorld = buildDinoIslandExpansion3D(isSoftwareGl);
+  group.add(expansionWorld.group);
+  disposables.push(expansionWorld);
 
   const setSafariCarOnlyVisible = (onlyCar: boolean) => {
     for (const child of group.children) {

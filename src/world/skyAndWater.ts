@@ -11,7 +11,8 @@ export interface SkyWaterRig {
     palette: SkyPalette,
     sunDir: THREE.Vector3,
     cameraX?: number,
-    cameraZ?: number
+    cameraZ?: number,
+    cameraFar?: number
   ) => void;
   dispose: () => void;
 }
@@ -35,7 +36,7 @@ export function createSkyAndWater(scene: THREE.Scene): SkyWaterRig {
     uTime: { value: 0 },
   };
 
-  const skyGeo = new THREE.SphereGeometry(2400, 36, 24);
+  const skyGeo = new THREE.SphereGeometry(1, 36, 24);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -139,7 +140,9 @@ export function createSkyAndWater(scene: THREE.Scene): SkyWaterRig {
     `,
   });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.scale.setScalar(1550);
   skyDome.frustumCulled = false;
+  skyDome.renderOrder = -10;
   group.add(skyDome);
   disposables.push(skyGeo, skyMat);
 
@@ -491,9 +494,12 @@ export function createSkyAndWater(scene: THREE.Scene): SkyWaterRig {
     palette: SkyPalette,
     sunDir: THREE.Vector3,
     cameraX = 0,
-    cameraZ = 0
+    cameraZ = 0,
+    cameraFar = 2200
   ) => {
-    // Keep the sky dome centered around the camera so it never clips against the far plane!
+    // Keep the sky dome centered around the camera and strictly inside camera.far so it NEVER clips to black!
+    const safeSkyRadius = Math.max(460, Math.min(2200, cameraFar * 0.88));
+    skyDome.scale.setScalar(safeSkyRadius);
     skyDome.position.set(cameraX, 0, cameraZ);
 
     skyUniforms.uZenith.value.setRGB(palette.zenith.r, palette.zenith.g, palette.zenith.b);

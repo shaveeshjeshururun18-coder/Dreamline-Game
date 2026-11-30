@@ -73,6 +73,33 @@ import {
   ADVENTURE_BRIDGE_Z,
 } from './adventureSkyBridge';
 import { sampleOceanBasinWeights } from './gerstnerOcean';
+import {
+  GRAND_PRIX_CENTER,
+  GRAND_PRIX_RADIUS,
+  GRAND_PRIX_SPAWN,
+  isInsideGrandPrixIsland,
+} from './grandPrixIsland';
+import {
+  VOXEL_ISLES_CENTER,
+  VOXEL_ISLES_SPAWN,
+  isOnVoxelSkyLiftPier,
+} from './voxelSkyIsles';
+import { CREATOR_WORKSHOP_POS } from './creatorStudio';
+import {
+  CANAL_DISTRICT_ORIGIN,
+  CANAL_DISTRICT_SPAWN,
+  DEFAULT_CANAL_CONFIG,
+  isInsideCanalDistrict,
+  sampleCanalCrossSection,
+  worldToCanalLocal,
+} from './japaneseCanalDistrict';
+import {
+  WILDLIFE_ISLAND_CENTER,
+  WILDLIFE_ISLAND_LAND_RADIUS,
+  WILDLIFE_ISLAND_SPAWN,
+  isInsideWildlifeIsland,
+  isInWildlifeLagoonWater,
+} from './wildlifeIsland';
 
 export const ATLAS_BOUNDS = {
   minX: -340,
@@ -495,6 +522,95 @@ export const ATLAS_PINS: readonly AtlasPin[] = [
     labelAnchor: 'start',
     accent: '#60A5FA',
   },
+  {
+    id: 'vega_grand_prix',
+    name: 'Vega Grand Prix',
+    subtitle: 'வேகா ரேசிங் தீவு',
+    regionLabel: 'NE Offshore Circuit',
+    description: 'FIA-style motorsport & stunt island with 6 checkpoints, nitro boost pads, launch ramps & grandstand.',
+    category: 'island',
+    x: GRAND_PRIX_CENTER.x,
+    z: GRAND_PRIX_CENTER.z,
+    teleportX: GRAND_PRIX_SPAWN.x,
+    teleportZ: GRAND_PRIX_SPAWN.z,
+    busReachable: false,
+    minLabelZoom: 1.0,
+    labelDy: -12,
+    accent: '#EF4444',
+    testId: 'map-vega-grand-prix',
+  },
+  {
+    id: 'vaanam_voxel_isles',
+    name: 'Vaanam Voxel Isles',
+    subtitle: 'வானம் வோக்சல் தீவுகள்',
+    regionLabel: 'Floating Sky Archipelago',
+    description: '3 floating sky islands 34m above the sea with live 3D voxel building, emerald jump pads & golden sky rings.',
+    category: 'realm',
+    x: VOXEL_ISLES_CENTER.x,
+    z: VOXEL_ISLES_CENTER.z,
+    teleportX: VOXEL_ISLES_SPAWN.x,
+    teleportZ: VOXEL_ISLES_SPAWN.z,
+    busReachable: false,
+    minLabelZoom: 1.0,
+    labelDy: 15,
+    accent: '#34D399',
+    testId: 'map-vaanam-voxel-isles',
+  },
+  {
+    id: 'creator_workshop',
+    name: '3D Creator Studio',
+    subtitle: '3D படைப்பு கூடம்',
+    regionLabel: 'Central Plaza',
+    description: 'AI 3D blueprint generator and real .GLB/.GLTF 3D model importer plinth beside Central Station.',
+    category: 'landmark',
+    x: CREATOR_WORKSHOP_POS.x,
+    z: CREATOR_WORKSHOP_POS.z,
+    teleportX: CREATOR_WORKSHOP_POS.x + 3.5,
+    teleportZ: CREATOR_WORKSHOP_POS.z + 3.5,
+    busReachable: true,
+    minLabelZoom: 1.75,
+    labelDx: -10,
+    labelDy: 12,
+    labelAnchor: 'end',
+    accent: '#A78BFA',
+    testId: 'map-creator-workshop',
+  },
+  {
+    id: 'sakura_canal_district',
+    name: 'Sakura Horikawa Canal',
+    subtitle: '桜堀川運河・堀川駅',
+    regionLabel: 'Southern Sakura District',
+    description: 'Parametric Japanese railway corridor alongside a sunken stone-walled canal, crossing bridge, vaulted arch & cherry blossoms.',
+    category: 'landmark',
+    x: CANAL_DISTRICT_ORIGIN.x,
+    z: CANAL_DISTRICT_ORIGIN.z,
+    teleportX: CANAL_DISTRICT_SPAWN.x,
+    teleportZ: CANAL_DISTRICT_SPAWN.z,
+    busReachable: false,
+    minLabelZoom: 1.0,
+    labelDx: 10,
+    labelDy: 4,
+    labelAnchor: 'start',
+    accent: '#F472B6',
+    testId: 'map-sakura-canal',
+  },
+  {
+    id: 'wildlife_island',
+    name: 'Vana Wildlife Island',
+    subtitle: 'வன விலங்கு சரணாலய தீவு',
+    regionLabel: 'NE Safari Archipelago',
+    description: 'Separate lush wildlife adventure island with 14 roaming animal species, savanna plains, emerald lagoon, waterfall cliffs, rope bridge & safari watchtower.',
+    category: 'island',
+    x: WILDLIFE_ISLAND_CENTER.x,
+    z: WILDLIFE_ISLAND_CENTER.z,
+    teleportX: WILDLIFE_ISLAND_SPAWN.x,
+    teleportZ: WILDLIFE_ISLAND_SPAWN.z,
+    busReachable: false,
+    minLabelZoom: 1.0,
+    labelDy: -12,
+    accent: '#22C55E',
+    testId: 'map-wildlife-island',
+  },
 ] as const;
 
 export function worldToAtlasX(wx: number): number {
@@ -641,12 +757,19 @@ export function sampleAtlasPixelRGB(wx: number, wz: number): [number, number, nu
     wz >= EXHIBITION_ISLAND_BOUNDS.minZ - 2 &&
     wz <= EXHIBITION_ISLAND_BOUNDS.maxZ + 2;
 
+  const inGrandPrix = isInsideGrandPrixIsland(wx, wz, 1.5);
+  const inWildlifeIsland = isInsideWildlifeIsland(wx, wz, 1.5);
+  const inVoxelPier = isOnVoxelSkyLiftPier(wx, wz, 1.0);
+
   const farEastNorthOcean =
     !inDino &&
     !airportPad &&
     !inSnowIsland &&
     !inTower &&
     !inExh &&
+    !inGrandPrix &&
+    !inWildlifeIsland &&
+    !inVoxelPier &&
     ((wx > 312 + coastJitter && wz > -360) ||
       (wx > 118 + coastJitter && wz > -4 + Math.sin(wx * 0.018) * 12));
 
@@ -751,6 +874,18 @@ export function sampleAtlasPixelRGB(wx: number, wz: number): [number, number, nu
     return [34, 172, 182];
   }
 
+  if (inWildlifeIsland && isInWildlifeLagoonWater(wx, wz)) {
+    return [32, 178, 168];
+  }
+
+  if (isInsideCanalDistrict(wx, wz, 0, DEFAULT_CANAL_CONFIG)) {
+    const { localZ, lateralN } = worldToCanalLocal(wx, wz);
+    const cross = sampleCanalCrossSection(localZ, DEFAULT_CANAL_CONFIG);
+    if (Math.abs(lateralN) <= cross.innerWaterHalfW) {
+      return [38, 126, 138];
+    }
+  }
+
   // True elevation + NW hillshade gradient
   const eps = 3.2;
   const h = groundHeightAt(wx, wz);
@@ -782,6 +917,29 @@ export function sampleAtlasPixelRGB(wx: number, wz: number): [number, number, nu
     const highlandT = smooth(7.5, 13.5, h);
     const landRgb = mixRgb(jungleRgb, [104, 118, 92], highlandT);
     rgb = mixRgb(landRgb, [214, 188, 130], beachT);
+  } else if (inGrandPrix) {
+    const dGp = Math.hypot(wx - GRAND_PRIX_CENTER.x, wz - GRAND_PRIX_CENTER.z);
+    const onRing = dGp > GRAND_PRIX_RADIUS * 0.42 && dGp < GRAND_PRIX_RADIUS * 0.84;
+    rgb = onRing ? [78, 86, 98] : [76, 138, 88];
+  } else if (inWildlifeIsland) {
+    const wlLx = wx - WILDLIFE_ISLAND_CENTER.x;
+    const wlDist = Math.hypot(wlLx, wz - WILDLIFE_ISLAND_CENTER.z);
+    const beachT = smooth(WILDLIFE_ISLAND_LAND_RADIUS - 18, WILDLIFE_ISLAND_LAND_RADIUS - 2, wlDist);
+    const biomeT = smooth(-24, 24, wlLx);
+    const landRgb = mixRgb([164, 158, 72], [44, 126, 62], biomeT);
+    rgb = mixRgb(landRgb, [224, 200, 144], beachT);
+  } else if (inVoxelPier) {
+    rgb = [132, 162, 198];
+  } else if (isInsideCanalDistrict(wx, wz, 2, DEFAULT_CANAL_CONFIG)) {
+    const { localZ, lateralN } = worldToCanalLocal(wx, wz);
+    const cross = sampleCanalCrossSection(localZ, DEFAULT_CANAL_CONFIG);
+    if (Math.abs(lateralN - cross.trackOffsetN) < 2.2) {
+      rgb = [126, 120, 114];
+    } else if (Math.abs(lateralN) < cross.outerTopHalfW) {
+      rgb = [148, 144, 136];
+    } else {
+      rgb = [168, 146, 144];
+    }
   } else if (inSnowIsland) {
     rgb = [224, 240, 250];
   } else if (inExh) {

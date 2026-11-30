@@ -7,6 +7,7 @@ import {
   WATER_LEVEL,
   WORLD_PLAYABLE_RADIUS,
 } from './terrain';
+import { isOnElevatedAdventureBridge } from './adventureSkyBridge';
 import { getWeatherProfile } from './extremeWeather';
 import { computeBlendedOceanParamsAt, evaluateGerstnerOceanCPU } from './gerstnerOcean';
 import { computeLookToFlyVerticalRate } from './hoverGlider';
@@ -411,10 +412,11 @@ export function stepSafariJeep(
   const nz = state.z + Math.cos(state.heading) * state.speed * safeDt;
   const distCenter = Math.hypot(nx, nz);
 
+  const onSkyBridge = isOnElevatedAdventureBridge(nx, nz, state.y);
   if (state.inVault) {
     state.x = nx;
     state.z = nz;
-  } else if (distCenter < WORLD_PLAYABLE_RADIUS - 8 && !isWaterAt(nx, nz)) {
+  } else if (distCenter < WORLD_PLAYABLE_RADIUS - 8 && (!isWaterAt(nx, nz) || onSkyBridge)) {
     state.x = nx;
     state.z = nz;
   } else {
@@ -422,7 +424,7 @@ export function stepSafariJeep(
     state.speed *= 0.35;
   }
 
-  // 4-wheel terrain contact & suspension compression
+  // 4-wheel terrain contact & suspension compression (floor-aware for bridges & elevated decks!)
   const sinH = Math.sin(state.heading);
   const cosH = Math.cos(state.heading);
   const halfTrack = 0.92;
@@ -431,7 +433,7 @@ export function stepSafariJeep(
   const sampleCorner = (side: number, fore: number): number => {
     const cx = state.x + cosH * side * halfTrack + sinH * fore * halfWheelbase;
     const cz = state.z - sinH * side * halfTrack + cosH * fore * halfWheelbase;
-    return floorYAt ? floorYAt(cx, cz) : groundHeightAt(cx, cz);
+    return floorYAt ? floorYAt(cx, cz) : walkableHeightWithFloor(cx, cz, state.y + 0.9);
   };
 
   const hFL = sampleCorner(-1, 1);

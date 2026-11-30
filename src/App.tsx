@@ -58,10 +58,16 @@ import { AiConductorModal } from './components/AiConductorModal';
 import { MobilePhoneModal } from './components/MobilePhoneModal';
 import { ExhibitionVehicleModal } from './components/ExhibitionVehicleModal';
 import { HeroArmoryModal } from './components/HeroArmoryModal';
+import { UndergroundSystemModal } from './components/UndergroundSystemModal';
 import { MidnightFrontierOverlay } from './components/MidnightFrontierOverlay';
 import { WeatherEffectsOverlay } from './components/WeatherEffectsOverlay';
 import { SnowmanTaxiModal } from './components/SnowmanTaxiModal';
 import { WildlifeFieldGuideModal } from './components/WildlifeFieldGuideModal';
+import { CreatorStudioModal } from './components/CreatorStudioModal';
+import { createInitialWildlifeIslandHudState } from './game/wildlifeIsland';
+import { DEFAULT_CANAL_CONFIG } from './game/japaneseCanalDistrict';
+import { createInitialGrandPrixRaceState } from './game/grandPrixIsland';
+import type { SpawnedCreationSummary } from './game/creatorStudio';
 import { createInitialHeroRuntimeState } from './game/heroCharacters';
 import { createInitialBatmobileState } from './game/batmobile';
 import { createInitialSnowmanTaxiState } from './game/snowmanTaxi';
@@ -257,7 +263,33 @@ const INITIAL_HUD: HudSnapshot = {
     altitudeM: 0,
     propulsionPower: 0,
     boostActive: false,
+    onWater: false,
+    submerged: false,
+    depthM: 0,
+    topSpeedKmh: 320,
+    unlimitedSpeed: false,
   },
+  grandPrix: createInitialGrandPrixRaceState(),
+  voxelSky: {
+    onSkyIsles: false,
+    nearSkyLiftPier: false,
+    selectedMaterial: 'sandstone',
+    placedBlockCount: 0,
+    ringsCollected: 0,
+    totalRings: 6,
+    ringScore: 0,
+  },
+  canalDistrict: {
+    inDistrict: false,
+    inCanalWater: false,
+    activeCamera: 'player',
+    config: { ...DEFAULT_CANAL_CONFIG },
+    trainSpeedKmh: 28,
+    trainStatus: 'Cruising along Canal',
+  },
+  wildlifeIsland: createInitialWildlifeIslandHudState(),
+  creatorCount: 0,
+  fps: 60,
 };
 
 export default function App() {
@@ -282,6 +314,11 @@ export default function App() {
   const [hasSave, setHasSave] = useState<boolean>(() => loadJourneySave() !== null);
   const [vehicleHotkeys, setVehicleHotkeys] = useState<VehicleHotkeyMap>(() => loadVehicleHotkeys());
   const [webglLost, setWebglLost] = useState(false);
+  const [creatorSummaries, setCreatorSummaries] = useState<SpawnedCreationSummary[]>([]);
+
+  const refreshCreatorSummaries = useCallback(() => {
+    setCreatorSummaries(engineRef.current?.getCreatorSummaries() ?? []);
+  }, []);
 
   const handleUpdateVehicleHotkeys = useCallback((next: VehicleHotkeyMap) => {
     setVehicleHotkeys(next);
@@ -299,6 +336,9 @@ export default function App() {
     setMode(next);
     if (next !== 'playing') {
       setAtmosphereOpen(false);
+    }
+    if (next === 'creator_studio') {
+      setCreatorSummaries(engineRef.current?.getCreatorSummaries() ?? []);
     }
     if (next !== 'inspect') {
       setInspectContent(null);
@@ -768,13 +808,21 @@ export default function App() {
             onSetTrainDriverNotch={(notch) => engineRef.current?.setTrainDriverNotch(notch)}
             onJumpTrainSection={(sec) => engineRef.current?.jumpTrainToSection(sec)}
             onCallTrainToPlayer={() => engineRef.current?.callTrainToPlayer()}
+            onOpenUndergroundHub={() => applyMode('underground_hub')}
+            onSwitchUndergroundPreset={(vehicleId) =>
+              engineRef.current?.launchUndergroundBoulevard('central_valley', undefined, vehicleId)
+            }
             onExitUndergroundRoad={() => engineRef.current?.exitUndergroundRoad()}
             onBoardSubmarine={() => engineRef.current?.boardSubmarine()}
             onSetSwimDiveHold={(delta) => engineRef.current?.setSwimDiveHold(delta)}
             onToggleAetheriaFlight={() => engineRef.current?.toggleAetheriaFlightMode()}
+            onToggleAetheriaSubmarine={() => engineRef.current?.toggleAetheriaSubmarineMode()}
             onToggleAetheriaDoors={() => engineRef.current?.toggleAetheriaDoors()}
             onSetAetheriaFinish={(finish) => engineRef.current?.setAetheriaFinish(finish)}
             onToggleAetheriaColorCycle={() => engineRef.current?.toggleAetheriaColorCycle()}
+            onSetAetheriaTopSpeed={(kmh) => engineRef.current?.setAetheriaTopSpeed(kmh)}
+            onAdjustAetheriaTopSpeed={(delta) => engineRef.current?.adjustAetheriaTopSpeed(delta)}
+            onToggleAetheriaUnlimitedSpeed={() => engineRef.current?.toggleAetheriaUnlimitedSpeed()}
             onExitAetheriaV01={() => engineRef.current?.exitAetheriaV01()}
             onStopSnowmanRescue={() => engineRef.current?.stopSnowmanRescue(true)}
             onSetSnowmanRescueEnabled={(en) => engineRef.current?.setSnowmanRescueEnabled(en)}
@@ -787,10 +835,30 @@ export default function App() {
             onCloseDinoSanctuaryInspector={() => engineRef.current?.selectDinoSanctuaryCreature(null)}
             onResetDinoSanctuary={() => engineRef.current?.resetDinoSanctuaryWorld()}
             onRefreshPopulation={() => engineRef.current?.refreshAnimalPopulation()}
+            onRebalanceDinoWildlife={() => engineRef.current?.rebalanceDinoWildlifeSpacing()}
+            onBoardDinoTour={(vehicleId) => engineRef.current?.boardDinoIslandTour(vehicleId)}
+            onStartRidingExploringDinoIsland={() => engineRef.current?.startRidingExploringDinoIsland()}
+            onExitDinoTour={() => engineRef.current?.exitDinoIslandTour()}
             onToggleDinosaurGate={() => engineRef.current?.toggleDinosaurGate()}
             onGoToNorthWaterBridge={() => engineRef.current?.goToNorthWaterBridge()}
             onTriggerDinoSanctuaryWave={() => engineRef.current?.triggerDinoSanctuaryWave()}
             onSetDinoSanctuaryWavesEnabled={(en) => engineRef.current?.setDinoSanctuaryWavesEnabled(en)}
+            onOpenCreatorStudio={() => applyMode('creator_studio')}
+            onTeleportGrandPrix={(spawnRacer) => engineRef.current?.teleportToGrandPrix(spawnRacer)}
+            onResetGrandPrix={() => engineRef.current?.resetGrandPrixRace()}
+            onTeleportVoxelSky={() => engineRef.current?.teleportToVoxelSkyIsles()}
+            onSelectVoxelMaterial={(id) => engineRef.current?.setVoxelMaterial(id)}
+            onPlaceVoxel={() => engineRef.current?.placeVoxelBlock()}
+            onRemoveVoxel={() => engineRef.current?.removeVoxelBlock()}
+            onBuildVoxelPreset={(presetId) => engineRef.current?.buildVoxelPresetNow(presetId)}
+            onResetVoxels={() => engineRef.current?.resetVoxelBlocks()}
+            onTeleportCanalDistrict={() => engineRef.current?.teleportToCanalDistrict()}
+            onSetCanalCamera={(camId) => engineRef.current?.setCanalInspectionCamera(camId)}
+            onUpdateCanalConfig={(partial) => engineRef.current?.updateCanalConfig(partial)}
+            onResetCanalConfig={() => engineRef.current?.resetCanalConfig()}
+            onTeleportWildlifeIsland={(landmarkId) =>
+              engineRef.current?.teleportToWildlifeIsland(landmarkId)
+            }
           />
 
           <AtmospherePanel
@@ -972,6 +1040,27 @@ export default function App() {
         />
       )}
 
+      {mode === 'underground_hub' && (
+        <UndergroundSystemModal
+          hud={hud}
+          onLaunchUndergroundBoulevard={(entryPortalId, destPortalId, vehicleId) =>
+            engineRef.current?.launchUndergroundBoulevard(entryPortalId, destPortalId, vehicleId)
+          }
+          onExitUndergroundRoad={(portalId) => engineRef.current?.exitUndergroundRoad(portalId)}
+          onEnterUndergroundMetro={(stationId) =>
+            engineRef.current?.enterUndergroundMetro(stationId ?? 'metro_central')
+          }
+          onExitUndergroundMetro={() => engineRef.current?.exitUndergroundMetro()}
+          onJumpCombinedTrainSubway={() => engineRef.current?.jumpTrainToSection('subway')}
+          onOpenHouseSecretTunnel={() => engineRef.current?.openHomeSecretTunnelFromPhone()}
+          onEnterHouseSecretVault={() => engineRef.current?.enterHomeSecretVault()}
+          onExitHouseSecretVault={() => engineRef.current?.exitHomeSecretVault()}
+          onEnterCaves={() => engineRef.current?.enterUndergroundCave()}
+          onExitCaves={() => engineRef.current?.exitUndergroundCave()}
+          onClose={() => applyMode('playing')}
+        />
+      )}
+
       {mode === 'exhibition_vehicle' && activeExhibitionVehicleId && (() => {
         const entry = getExhibitionVehicleById(activeExhibitionVehicleId);
         if (!entry) return null;
@@ -1060,6 +1149,46 @@ export default function App() {
           onBoardExpeditionVehicle={(kind) => {
             engineRef.current?.boardExpeditionVehicle(kind);
             applyMode('playing');
+          }}
+          onClose={() => applyMode('playing')}
+        />
+      )}
+
+      {mode === 'creator_studio' && (
+        <CreatorStudioModal
+          playerX={hud.playerX}
+          playerY={hud.playerY}
+          playerZ={hud.playerZ}
+          playerHeading={hud.playerHeading}
+          summaries={creatorSummaries}
+          onSpawnBlueprint={(bp) => {
+            engineRef.current?.spawnCreatorBlueprint(bp);
+            refreshCreatorSummaries();
+          }}
+          onImportGlb={async (file, heightM) => {
+            if (!engineRef.current) return;
+            await engineRef.current.spawnGlbModelFile(file, heightM);
+            refreshCreatorSummaries();
+          }}
+          onRemoveItem={(id) => {
+            engineRef.current?.removeCreatorItem(id);
+            refreshCreatorSummaries();
+          }}
+          onClearAll={() => {
+            engineRef.current?.clearCreatorItems();
+            refreshCreatorSummaries();
+          }}
+          onTeleportGrandPrix={(spawnRacer) => {
+            engineRef.current?.teleportToGrandPrix(spawnRacer);
+          }}
+          onTeleportVoxelSky={() => {
+            engineRef.current?.teleportToVoxelSkyIsles();
+          }}
+          onTeleportCanalDistrict={() => {
+            engineRef.current?.teleportToCanalDistrict();
+          }}
+          onTeleportWildlifeIsland={() => {
+            engineRef.current?.teleportToWildlifeIsland('camp');
           }}
           onClose={() => applyMode('playing')}
         />

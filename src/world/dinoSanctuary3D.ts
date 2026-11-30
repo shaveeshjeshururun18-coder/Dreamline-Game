@@ -7,6 +7,7 @@ import {
 } from '../game/dinoSanctuaryCatalog';
 import { DINOSAUR_LAKE_WATER_Y, dinoCrystalLakeNormDist } from '../game/dinosaurIsland';
 import { WATER_LEVEL, groundHeightAt } from '../game/terrain';
+import { createAnatomicalTrexRig, type AnatomicalTrexRig } from './trexVisualUpgrade';
 
 interface ArticulatedCreatureRig {
   id: string;
@@ -20,6 +21,7 @@ interface ArticulatedCreatureRig {
   trunk: THREE.Object3D | null;
   baseScale: number;
   domain: 'land' | 'sky' | 'ocean';
+  heroTrexRig?: AnatomicalTrexRig;
 }
 
 interface FoodMeshEntry {
@@ -35,13 +37,21 @@ interface BurstMeshEntry {
 
 export interface DinoSanctuaryWorld3D {
   root: THREE.Group;
-  update: (state: DinoSanctuaryState, elapsed: number) => void;
+  update: (
+    state: DinoSanctuaryState,
+    elapsed: number,
+    dt?: number,
+    cameraX?: number,
+    cameraY?: number,
+    cameraZ?: number,
+    lanternStrength?: number
+  ) => void;
   dispose: () => void;
 }
 
 type LimbStyle = 'column' | 'digitigrade' | 'slender' | 'stout';
 
-export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
+export function createDinoSanctuaryWorld3D(isSoftwareGl = false): DinoSanctuaryWorld3D {
   const root = new THREE.Group();
   root.name = 'DinoSanctuary75SpeciesRoot';
 
@@ -217,6 +227,36 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
     creature: SanctuaryCreatureInstance,
     spec: SanctuarySpeciesSpec
   ): ArticulatedCreatureRig => {
+    // Stage 1 Representative Dinosaur Visual Proof: Tyrannosaurus rex uses the dedicated
+    // anatomical multi-joint rig with PBR reptilian textures, 3-tier LODs & stride-locked locomotion.
+    if (spec.id === 'trex') {
+      const heroScale = Math.max(1.45, creature.scale * 1.18);
+      const heroTrex = createAnatomicalTrexRig({
+        scale: heroScale,
+        dorsalHex: 0x3b472d,
+        flankHex: 0x5c6844,
+        stripeHex: 0x262d1e,
+        bellyHex: 0x998e6e,
+        castShadow: !isSoftwareGl,
+        seed: 1993 + (creature.id.length * 97),
+      });
+      creaturesGroup.add(heroTrex.root);
+      return {
+        id: creature.id,
+        speciesId: creature.speciesId,
+        root: heroTrex.root,
+        bodyGroup: heroTrex.bodyPivot,
+        legs: [],
+        wings: [],
+        tail: null,
+        head: null,
+        trunk: null,
+        baseScale: heroScale * 1.5,
+        domain: creature.domain,
+        heroTrexRig: heroTrex,
+      };
+    }
+
     const rootGroup = new THREE.Group();
     const bodyGroup = new THREE.Group();
     rootGroup.add(bodyGroup);
@@ -1120,7 +1160,15 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
   const foodMap = new Map<string, FoodMeshEntry>();
   const burstMap = new Map<string, BurstMeshEntry>();
 
-  const update = (state: DinoSanctuaryState, elapsed: number) => {
+  const update = (
+    state: DinoSanctuaryState,
+    elapsed: number,
+    dt = 0.016,
+    cameraX?: number,
+    cameraY?: number,
+    cameraZ?: number,
+    lanternStrength = 0
+  ) => {
     // 1. Sync creature rigs with live sanctuary population & distinct walk/run gait kinematics
     const activeIds = new Set<string>();
     let selectedRig: ArticulatedCreatureRig | null = null;
@@ -1138,6 +1186,33 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
       }
 
       const isRunning = c.domain === 'land' && c.gait === 'run' && c.moving;
+      if (rig.heroTrexRig) {
+        const gy = Math.max(WATER_LEVEL + 0.15, groundHeightAt(c.x, c.z));
+        rig.heroTrexRig.update({
+          x: c.x,
+          y: gy,
+          z: c.z,
+          heading: c.heading,
+          dt,
+          elapsed,
+          moving: c.moving,
+          running: isRunning,
+          roarTimer: c.roarTimer,
+          eating: c.mood === 'Yummy!' || c.eatingFoodId !== null,
+          happyBounce: c.happyBounce,
+          lanternStrength,
+          alive: true,
+          cameraX,
+          cameraY,
+          cameraZ,
+        });
+        if (state.selectedCreatureId === c.id) {
+          selectedRig = rig;
+          selectedPosY = gy;
+        }
+        continue;
+      }
+
       const bounceY = Math.sin(c.happyBounce * Math.PI * 3) * c.happyBounce * 1.15;
       let worldY: number;
       if (c.domain === 'sky') {
@@ -1158,18 +1233,26 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
       rig.root.position.set(c.x, worldY, c.z);
       rig.root.rotation.y = c.heading;
 
-      // Subtle dynamic forward lean when sprinting along defined movement paths
+      const crouch = c.crouchFactor ?? 0;
+      const tailWhip = c.tailWhip ?? 0;
+      const headYaw = c.headYaw ?? 0;
+      const neckPitch = c.neckPitch ?? 0;
+
+      // Natural stalking crouch, sprinting forward lean & breathing body roll
       if (c.domain === 'land') {
-        rig.bodyGroup.rotation.x = isRunning ? 0.08 : 0;
+        const breath = Math.sin(elapsed * 2.1 + c.phase) * 0.015;
+        rig.bodyGroup.position.y = -crouch * 0.24 * c.scale + breath;
+        rig.bodyGroup.rotation.x = (isRunning ? 0.09 : 0) + crouch * 0.22;
+        rig.bodyGroup.rotation.z = c.moving ? Math.sin(elapsed * (isRunning ? 10.2 : 5.4) + c.phase) * 0.032 : 0;
       }
 
-      // Animate legs / wings / tail / head / elephant trunk with clear Walk vs Run gait differentiation
-      const gaitFreq = !c.moving ? 1.6 : isRunning ? 11.2 : 6.4;
-      const gaitAmp = isRunning ? 0.78 : 0.48;
+      // Animate legs / wings / tail / head with weight-accurate Walk vs Run vs Stalk gait differentiation
+      const gaitFreq = !c.moving ? 1.6 : isRunning ? 10.6 : c.behaviorState === 'stalking' ? 4.4 : 6.0;
+      const gaitAmp = isRunning ? 0.76 : c.behaviorState === 'stalking' ? 0.36 : 0.46;
       const gaitPhase = elapsed * gaitFreq + c.phase;
       for (let li = 0; li < rig.legs.length; li++) {
         const sign = li % 2 === 0 ? 1 : -1;
-        rig.legs[li].rotation.x = c.moving ? Math.sin(gaitPhase) * gaitAmp * sign : 0;
+        rig.legs[li].rotation.x = c.moving ? Math.sin(gaitPhase) * gaitAmp * sign : crouch * 0.22 * sign;
       }
       for (let wi = 0; wi < rig.wings.length; wi++) {
         const side = wi % 2 === 0 ? -1 : 1;
@@ -1180,15 +1263,16 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
         }
       }
       if (rig.tail) {
-        const tailFreq = c.domain === 'ocean' ? 5.6 : isRunning ? 6.4 : 3.4;
-        const tailAmp = isRunning ? 0.44 : 0.34;
+        const tailFreq = c.domain === 'ocean' ? 5.6 : tailWhip > 0.5 ? 7.8 : isRunning ? 6.2 : 3.2;
+        const tailAmp = (isRunning ? 0.42 : 0.3) + tailWhip * 0.34;
         rig.tail.rotation.y = Math.sin(elapsed * tailFreq + c.phase) * tailAmp;
       }
       if (rig.head) {
+        rig.head.rotation.y = headYaw;
         rig.head.rotation.x =
           c.roarTimer > 0
-            ? -0.28 + Math.sin(elapsed * 16) * 0.12
-            : Math.sin(elapsed * (isRunning ? 3.8 : 1.8) + c.phase) * 0.08;
+            ? -0.32 + Math.sin(elapsed * 16) * 0.14
+            : neckPitch + Math.sin(elapsed * (isRunning ? 3.8 : 1.8) + c.phase) * 0.07;
       }
       if (rig.trunk) {
         rig.trunk.rotation.x = Math.sin(elapsed * 2.4 + c.phase) * 0.25;
@@ -1204,6 +1288,7 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
     for (const [id, rig] of rigMap.entries()) {
       if (!activeIds.has(id)) {
         creaturesGroup.remove(rig.root);
+        rig.heroTrexRig?.dispose();
         rigMap.delete(id);
       }
     }
@@ -1279,6 +1364,9 @@ export function createDinoSanctuaryWorld3D(): DinoSanctuaryWorld3D {
   };
 
   const dispose = () => {
+    for (const rig of rigMap.values()) {
+      rig.heroTrexRig?.dispose();
+    }
     for (const g of sharedGeometries) g.dispose();
     for (const m of materialCache.values()) m.dispose();
     selectionRingMat.dispose();

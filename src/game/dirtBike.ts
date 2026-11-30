@@ -4,6 +4,7 @@ import {
   walkableHeightWithFloor,
   WORLD_PLAYABLE_RADIUS,
 } from './terrain';
+import { isOnElevatedAdventureBridge } from './adventureSkyBridge';
 import {
   getSurfacePhysicsParams,
   getTerrainSurfaceAt,
@@ -204,10 +205,11 @@ export function stepDirtBike(
   // Horizontal world motion with water/world perimeter safety guard (bypassed when driving inside Underground Tunnel/Vault!)
   const nx = state.x + Math.sin(state.heading) * state.speed * safeDt;
   const nz = state.z + Math.cos(state.heading) * state.speed * safeDt;
+  const onSkyBridge = isOnElevatedAdventureBridge(nx, nz, state.y);
   if (state.inVault) {
     state.x = nx;
     state.z = nz;
-  } else if (Math.hypot(nx, nz) < WORLD_PLAYABLE_RADIUS - 8 && !isWaterAt(nx, nz)) {
+  } else if (Math.hypot(nx, nz) < WORLD_PLAYABLE_RADIUS - 8 && (!isWaterAt(nx, nz) || onSkyBridge)) {
     state.x = nx;
     state.z = nz;
   } else {

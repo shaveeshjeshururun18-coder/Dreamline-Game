@@ -9,6 +9,7 @@ import type { DirtBike49ccState } from '../game/dirtBike';
 import type { HoverGliderState } from '../game/hoverGlider';
 import { createDirtBike49ccRig, type DirtBike49ccRig } from './dirtBike3D';
 import { createHoverGliderRig, type HoverGliderRig } from './hoverGlider3D';
+import { buildVehicleRiderFigure, type AnimatedRiderHandle } from './livingVehicleRiders3D';
 
 interface CanvasMaterialTextures {
   oliveMetal: THREE.CanvasTexture;
@@ -1262,6 +1263,18 @@ export function createExpeditionVehiclesWorld(castShadow: boolean): ExpeditionVe
     hoverGliderRig.group
   );
 
+  // Two lively safari expedition passengers seated on the Safari Jeep's open rear bench!
+  const jeepPassengers: AnimatedRiderHandle[] = [];
+  for (const [px, seed] of [
+    [-0.38, 971],
+    [0.38, 982],
+  ] as const) {
+    const guest = buildVehicleRiderFigure(seed, 'passenger', false, 0.9);
+    guest.group.position.set(px, 1.06, -1.06);
+    jeepRig.bodyGroup.add(guest.group);
+    jeepPassengers.push(guest);
+  }
+
   // Pooled zero-GC InstancedMesh for mud splashes, dust plumes, water spray & VTOL downwash
   const MAX_PARTICLES = 140;
   const particleGeo = new THREE.IcosahedronGeometry(0.18, 0);
@@ -1385,6 +1398,9 @@ export function createExpeditionVehiclesWorld(castShadow: boolean): ExpeditionVe
     const blinkOn = Math.floor(elapsed * 4.2) % 2 === 0;
     jeepRig.leftBlinkMat.emissiveIntensity = jeep.leftIndicator && blinkOn ? 2.6 : 0.15;
     jeepRig.rightBlinkMat.emissiveIntensity = jeep.rightIndicator && blinkOn ? 2.6 : 0.15;
+    for (let i = 0; i < jeepPassengers.length; i++) {
+      jeepPassengers[i].update(elapsed, Math.max(0.35, Math.abs(jeep.speed) / 14));
+    }
 
     // --- 2. Advanced VTOL Aircraft Rig ---
     vtolRig.root.position.set(vtol.x, vtol.y, vtol.z);

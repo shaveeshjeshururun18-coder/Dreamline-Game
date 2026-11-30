@@ -1,4 +1,4 @@
-import { HOME_CENTER, WATER_LEVEL, WORLD_PLAYABLE_RADIUS, isOceanAt, walkableHeightAt } from './terrain';
+import { HOME_CENTER, WATER_LEVEL, WORLD_PLAYABLE_RADIUS, isSwimmableWaterAt, walkableHeightAt } from './terrain';
 import { AVS_HELIPAD_WORLD_POS, AVS_SNOW_HOUSE_ROT_Y } from './frozenKingdom';
 import { computeLookToFlyVerticalRate } from './hoverGlider';
 
@@ -174,12 +174,12 @@ export function getSkyExplorerExitPosition(state: SkyExplorerState): { x: number
   if (distHome <= 17.5 && state.y >= 8.8) {
     return { x: HOME_CENTER.x + 2.6, y: 10.4, z: HOME_CENTER.z - 2.2 };
   }
-  if (isOceanAt(ex, ez)) {
-    // Keep player right beside the hovering raft even over open water (player can swim!)
+  if (isSwimmableWaterAt(ex, ez)) {
+    // Keep player safely afloat beside the hovering craft over Neelam Lake or open ocean
     return { x: ex, y: WATER_LEVEL + 0.25, z: ez };
   }
   const ey = walkableHeightAt(ex, ez);
-  return { x: ex, y: ey, z: ez };
+  return { x: ex, y: Math.max(WATER_LEVEL + 0.15, ey), z: ez };
 }
 
 // =========================================================================
@@ -453,9 +453,9 @@ export function getOrangeHeliExitPosition(state: OrangeHeliState): { x: number; 
   }
   const ex = state.x - Math.cos(state.heading) * 3.8;
   const ez = state.z + Math.sin(state.heading) * 3.8;
-  if (isOceanAt(ex, ez)) {
+  if (isSwimmableWaterAt(ex, ez)) {
     return { x: ex, y: WATER_LEVEL + 0.25, z: ez };
   }
-  return { x: ex, y: walkableHeightAt(ex, ez), z: ez };
+  return { x: ex, y: Math.max(WATER_LEVEL + 0.15, walkableHeightAt(ex, ez)), z: ez };
 }
 

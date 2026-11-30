@@ -18,12 +18,18 @@ import {
 } from 'lucide-react';
 import {
   DINO_SANCTUARY_SPECIES,
+  isDinosaurIslandAllowedSpecies,
   type DinoSanctuaryHudState,
   type SanctuaryCategory,
 } from '../game/dinoSanctuaryCatalog';
+import type {
+  DinoIslandTourHudState,
+  DinoTourVehicleId,
+} from '../game/dinoIslandTour';
 
 interface DinoSanctuaryPanelProps {
   sanctuary: DinoSanctuaryHudState;
+  dinoTour?: DinoIslandTourHudState;
   nearestGateName?: string;
   nearestGateOpen?: boolean;
   onSpawnSpecies: (speciesId: string) => void;
@@ -35,23 +41,27 @@ interface DinoSanctuaryPanelProps {
   onCloseInspector: () => void;
   onResetSanctuary: () => void;
   onRefreshPopulation?: () => void;
+  onRebalanceWildlife?: () => void;
+  onBoardDinoTour?: (vehicleId: DinoTourVehicleId) => void;
+  onStartRidingExploringDinoIsland?: () => void;
+  onExitDinoTour?: () => void;
   onToggleGate?: () => void;
   onGoToNorthBridge?: () => void;
   onTriggerWave?: () => void;
   onToggleAutoWaves?: (enabled: boolean) => void;
 }
 
-type SanctuaryTabId = 'all' | SanctuaryCategory;
+type SanctuaryTabId = 'all' | Exclude<SanctuaryCategory, 'wildlife'>;
 
 const CATEGORY_TABS: readonly { id: SanctuaryTabId; label: string; count: number }[] = [
-  { id: 'all', label: 'All', count: 75 },
-  { id: 'dino', label: 'Dinos', count: 26 },
-  { id: 'wildlife', label: 'Wildlife', count: 36 },
-  { id: 'ocean', label: 'Ocean', count: 13 },
+  { id: 'all', label: 'All Dinos', count: 30 },
+  { id: 'dino', label: 'Land Dinos', count: 26 },
+  { id: 'ocean', label: 'Prehistoric Sea', count: 4 },
 ];
 
 export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
   sanctuary,
+  dinoTour,
   nearestGateName,
   nearestGateOpen,
   onSpawnSpecies,
@@ -63,19 +73,23 @@ export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
   onCloseInspector,
   onResetSanctuary,
   onRefreshPopulation,
+  onRebalanceWildlife,
+  onBoardDinoTour,
+  onStartRidingExploringDinoIsland,
+  onExitDinoTour,
   onToggleGate,
   onGoToNorthBridge,
   onTriggerWave,
   onToggleAutoWaves,
 }) => {
-  // Open by default on Dinosaur Island so all 75 species are immediately visible and playable
-  const [spawnDrawerOpen, setSpawnDrawerOpen] = useState(true);
+  const [spawnDrawerOpen, setSpawnDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SanctuaryTabId>('all');
   const [query, setQuery] = useState('');
 
   const filteredSpecies = useMemo(() => {
     const q = query.trim().toLowerCase();
     return DINO_SANCTUARY_SPECIES.filter((s) => {
+      if (!isDinosaurIslandAllowedSpecies(s)) return false;
       if (activeTab !== 'all' && s.category !== activeTab) return false;
       if (!q) return true;
       return s.speciesName.toLowerCase().includes(q) || s.id.toLowerCase().includes(q);
@@ -89,21 +103,36 @@ export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
       data-testid="dino-sanctuary-panel"
       className="mt-1.5 pt-1.5 border-t border-emerald-400/30 flex flex-col gap-1.5 pointer-events-auto"
     >
-      {/* Compact Sanctuary Header + Live Population Breakdown */}
+      {/* Compact Sanctuary Header + Strict Prehistoric Breakdown */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
         <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
           <span className="font-semibold text-emerald-200 truncate">
-            75-Species Sanctuary
+            Pure Dinosaur Sanctuary
           </span>
           <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/35 text-emerald-200 text-[10px]">
             {sanctuary.population} Living
           </span>
         </div>
         <span className="font-mono-tabular text-[10px] text-emerald-200/80">
-          {sanctuary.dinoCount} Dino · {sanctuary.wildlifeCount} Wild · {sanctuary.oceanCount} Sea
+          {sanctuary.dinoCount} Dinosaurs · {sanctuary.oceanCount} Marine Reptiles
         </span>
       </div>
+
+      {/* Live Seasonal Migration Banner */}
+      {sanctuary.migration && (
+        <div
+          data-testid="dino-migration-bar"
+          className="flex flex-wrap items-center justify-between gap-1.5 px-2 py-1 rounded bg-[#10221C] border border-teal-400/35 text-[10px]"
+        >
+          <span className="font-semibold text-teal-200">
+            {sanctuary.migration.headline} · {sanctuary.migration.weatherModifierLabel}
+          </span>
+          <span className="text-amber-200/90">
+            {sanctuary.migration.detail}
+          </span>
+        </div>
+      )}
 
       {/* Real-Time Procedural Wave Status & Clearing Coverage */}
       <div
@@ -163,6 +192,93 @@ export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
         </div>
       </div>
 
+      {/* Live Guided Island Tourism Bar (Tour Train · Safari Tour Bus · Guided Tour Car) */}
+      {dinoTour && (
+        <div
+          data-testid="dino-tour-guide-bar"
+          className="flex flex-col gap-1 px-2 py-1.5 rounded bg-[#0C1D24] border border-sky-400/35 text-[10px]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="font-semibold text-sky-200">
+              Tour Guide · Stop {dinoTour.activeStopOrder}/{dinoTour.totalStops}:{' '}
+              <span className="text-amber-300">{dinoTour.activeStopName}</span>
+            </span>
+            <span className="font-mono-tabular text-sky-300/80">
+              Next: {dinoTour.nextStopName} ({dinoTour.nextStopDistanceM}m)
+            </span>
+          </div>
+          <p className="text-[10px] leading-snug text-slate-200/90">
+            {dinoTour.activeGuideText}
+          </p>
+          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            {onStartRidingExploringDinoIsland && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="dino-riding-exploring-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (dinoTour.ridingVehicleId && dinoTour.slowScenicExplore) {
+                    onExitDinoTour?.();
+                  } else {
+                    onStartRidingExploringDinoIsland();
+                  }
+                }}
+                className={`px-2 py-0.5 rounded border font-semibold cursor-pointer ${
+                  dinoTour.ridingVehicleId && dinoTour.slowScenicExplore
+                    ? 'bg-emerald-400 text-slate-950 border-emerald-100'
+                    : 'bg-amber-500/90 hover:bg-amber-400 text-slate-950 border-amber-200'
+                }`}
+              >
+                {dinoTour.ridingVehicleId && dinoTour.slowScenicExplore
+                  ? 'Exit Scenic Ride'
+                  : 'Riding and Exploring the Dinosaur Island'}
+              </button>
+            )}
+            {dinoTour.vehicles.map((v) => {
+              const active = dinoTour.ridingVehicleId === v.id && !dinoTour.slowScenicExplore;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`dino-tour-board-${v.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (dinoTour.ridingVehicleId === v.id) {
+                      onExitDinoTour?.();
+                    } else {
+                      onBoardDinoTour?.(v.id);
+                    }
+                  }}
+                  className={`px-2 py-0.5 rounded border font-semibold cursor-pointer ${
+                    active
+                      ? 'bg-amber-400 text-slate-950 border-amber-200'
+                      : 'bg-sky-950/90 hover:bg-sky-900 text-sky-100 border-sky-400/45'
+                  }`}
+                >
+                  {dinoTour.ridingVehicleId === v.id ? `Exit ${v.shortLabel}` : `Ride ${v.shortLabel}`}
+                </button>
+              );
+            })}
+            {onRebalanceWildlife && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="sanctuary-rebalance-wildlife-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRebalanceWildlife();
+                }}
+                className="px-2 py-0.5 rounded border bg-emerald-950/90 hover:bg-emerald-900 text-emerald-200 border-emerald-400/45 font-semibold cursor-pointer"
+              >
+                Spread Dinos
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Quick Action Row */}
       <div className="flex flex-wrap items-center gap-1">
         <button
@@ -180,7 +296,7 @@ export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
           }`}
         >
           <Plus className="w-3 h-3" />
-          <span>All 75 Animals</span>
+          <span>All 30 Dinosaurs</span>
           {spawnDrawerOpen ? (
             <ChevronUp className="w-3 h-3" />
           ) : (
@@ -421,7 +537,7 @@ export const DinoSanctuaryPanel: React.FC<DinoSanctuaryPanelProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.stopPropagation()}
-              placeholder="Filter 75 animals (T-Rex, Lion, Whale...)"
+              placeholder="Filter dinosaurs (T-Rex, Raptor, Mosasaurus...)"
               className="w-full px-2 py-1 rounded bg-[#13211C] border border-emerald-500/25 text-[10px] text-[#ECF7F2] placeholder:text-slate-400 focus:outline-none focus:border-emerald-300/60"
             />
             {query && (

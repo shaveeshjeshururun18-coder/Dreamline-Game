@@ -6,11 +6,59 @@ import {
   DINOSAUR_ISLAND_LAND_RADIUS,
   DINOSAUR_PERIMETER_WALL_RADIUS,
 } from './dinosaurIsland';
+import type { SeasonType, WeatherType } from './types';
+import {
+  buildSeasonalMigrationSummary,
+  classifyDinosaurMigrationGroup,
+  resolveDinoSeasonalHabitatTarget,
+  type SeasonalMigrationSummary,
+} from './seasonalMigration';
 
 export type SanctuaryCategory = 'dino' | 'wildlife' | 'ocean';
 export type SanctuaryDiet = 'herbivore' | 'carnivore';
 export type SanctuaryDomain = 'land' | 'sky' | 'ocean';
 export type SanctuaryGait = 'walk' | 'run' | 'swim' | 'soar';
+export type DinoBehaviorState =
+  | 'patrolling'
+  | 'grazing'
+  | 'stalking'
+  | 'roaring'
+  | 'chasing'
+  | 'fleeing'
+  | 'defending'
+  | 'resting'
+  | 'migrating';
+
+export const PREHISTORIC_OCEAN_SPECIES_IDS = new Set<string>([
+  'mosasaurus',
+  'plesiosaur',
+  'ichthyosaur',
+  'megalodon',
+  'dunkleosteus',
+]);
+
+export function isDinosaurIslandAllowedSpecies(
+  specOrId: string | Pick<SanctuarySpeciesSpec, 'id' | 'category'>
+): boolean {
+  if (typeof specOrId === 'string') {
+    const found = DINO_SANCTUARY_SPECIES.find((s) => s.id === specOrId);
+    if (!found) return false;
+    return found.category === 'dino' || PREHISTORIC_OCEAN_SPECIES_IDS.has(found.id);
+  }
+  return specOrId.category === 'dino' || PREHISTORIC_OCEAN_SPECIES_IDS.has(specOrId.id);
+}
+
+const APEX_CARNIVORE_IDS = new Set<string>([
+  'trex',
+  'kingtrex',
+  'giga',
+  'indominus',
+  'spino',
+  'allosaurus',
+]);
+const PACK_HUNTER_IDS = new Set<string>(['raptor', 'dilo', 'carno', 'baryonyx', 'babytrex']);
+const ARMORED_DEFENDER_IDS = new Set<string>(['tricera', 'stego', 'ankylo', 'pachy', 'stygimoloch', 'therizino']);
+const SAUROPOD_BROWSER_IDS = new Set<string>(['brachio', 'diplodocus']);
 
 export interface SanctuaryPathPoint {
   x: number;
@@ -72,6 +120,12 @@ export interface SanctuaryCreatureInstance {
   roarTimer: number;
   eatingFoodId: string | null;
   moving: boolean;
+  behaviorState?: DinoBehaviorState;
+  headYaw?: number;
+  neckPitch?: number;
+  crouchFactor?: number;
+  tailWhip?: number;
+  migrationZoneName?: string;
 }
 
 export interface SanctuaryFoodItem {
@@ -161,6 +215,7 @@ export interface DinoSanctuaryHudState {
   selectedCreature: DinoSanctuaryCreatureSummary | null;
   nearestCreature: DinoSanctuaryCreatureSummary | null;
   wave: DinoSanctuaryWaveHudState;
+  migration?: SeasonalMigrationSummary;
 }
 
 export const DINO_SANCTUARY_MAX_CREATURES = 148;
@@ -187,25 +242,25 @@ export const DINOSAUR_ISLAND_CLEARINGS: readonly DinoClearingSpec[] = [
  */
 export const SANCTUARY_MOVEMENT_PATHS: readonly SanctuaryMovementPathSpec[] = [
   {
-    id: 'south_promenade_loop',
-    name: 'South Grand Promenade Loop',
+    id: 'south_herbivore_valley',
+    name: 'South Primeval Herbivore Valley Trail',
     localWaypoints: [
-      { lx: -26, lz: 218 },
-      { lx: -12, lz: 196 },
-      { lx: 18, lz: 194 },
-      { lx: 28, lz: 218 },
-      { lx: 2, lz: 222 },
+      { lx: -46, lz: 156 },
+      { lx: -18, lz: 132 },
+      { lx: 22, lz: 126 },
+      { lx: 42, lz: 152 },
+      { lx: 0, lz: 162 },
     ],
   },
   {
-    id: 'grand_safari_avenue',
-    name: 'Grand Safari Avenue Trail',
+    id: 'trex_canyon_paddock',
+    name: 'T-Rex Canyon Paddock Patrol',
     localWaypoints: [
-      { lx: -26, lz: 184 },
-      { lx: -24, lz: 134 },
-      { lx: 0, lz: 118 },
-      { lx: 26, lz: 136 },
-      { lx: 24, lz: 184 },
+      { lx: 56, lz: 72 },
+      { lx: 92, lz: 64 },
+      { lx: 104, lz: 28 },
+      { lx: 78, lz: 18 },
+      { lx: 54, lz: 44 },
     ],
   },
   {
@@ -1462,36 +1517,62 @@ const CRYSTAL_LAKE_OCEAN_SPECIES = new Set([
   'otter',
 ]);
 
-// Curated showcase spots right at the South Promenade & Grand Safari Avenue so ALL iconic species
-// greet the explorer immediately on arrival at Dinosaur Island!
+// Isla Nublar-inspired ecological zones:
+// - ZERO animals crammed inside the South Gate doorway (lz > 170 stays open wild forest!)
+// - Peaceful herbivore herds roam the sunlit South/SW/East valleys
+// - Apex carnivores (T-Rex, Raptors, Spinosaurus, Big Cats) hold separate territories & paddocks
 const WELCOME_SHOWCASE_SPOTS: Readonly<Record<string, { lx: number; lz: number }>> = {
-  // Immediately flanking the South Grand Gate Promenade (10-28m from Explorer Spawn at lx=0, lz=229!)
-  trex: { lx: -16, lz: 218 },
-  tricera: { lx: 18, lz: 218 },
-  lion: { lx: -27, lz: 221 },
-  elephant: { lx: 28, lz: 220 },
-  brachio: { lx: 24, lz: 200 },
-  giraffe: { lx: -24, lz: 200 },
-  panda: { lx: -14, lz: 206 },
-  zebra: { lx: 14, lz: 206 },
-  // Grand Safari Avenue & South Fern Glade (just inside the swinging South Grand Gate, lz = 128..194)
-  kingtrex: { lx: -18, lz: 182 },
-  spino: { lx: 22, lz: 178 },
-  indominus: { lx: -28, lz: 164 },
-  stego: { lx: 18, lz: 162 },
-  babytrex: { lx: -10, lz: 192 },
-  raptor: { lx: 12, lz: 188 },
-  tiger: { lx: -20, lz: 148 },
-  panther: { lx: 20, lz: 146 },
-  gorilla: { lx: -34, lz: 152 },
-  peacock: { lx: -9, lz: 172 },
-  flamingo: { lx: 9, lz: 170 },
-  kangaroo: { lx: 34, lz: 156 },
-  polarbear: { lx: -32, lz: 136 },
-  penguin: { lx: -14, lz: 132 },
-  fox: { lx: 14, lz: 132 },
-  deer: { lx: 30, lz: 138 },
+  // South & Southwest Primeval Herbivore Forest Valleys (calm grazers emerging from mountain forest)
+  brachio: { lx: -34, lz: 152 },
+  tricera: { lx: 26, lz: 146 },
+  giraffe: { lx: -56, lz: 132 },
+  zebra: { lx: 40, lz: 132 },
+  deer: { lx: -16, lz: 122 },
+  elephant: { lx: -76, lz: 104 },
+  stego: { lx: 116, lz: -18 },
+  // Central-East T-Rex Canyon Paddock (separated behind high-voltage electric paddock fence!)
+  trex: { lx: 66, lz: 54 },
+  kingtrex: { lx: 90, lz: 40 },
+  babytrex: { lx: 74, lz: 66 },
+  // West Raptor Forest & Predator Ridge (separated western carnivore jungle)
+  raptor: { lx: -126, lz: -28 },
+  indominus: { lx: -138, lz: -66 },
+  tiger: { lx: -116, lz: 18 },
+  panther: { lx: -134, lz: 48 },
+  // Crystal Lake & River Lagoon
+  spino: { lx: 88, lz: -54 },
+  flamingo: { lx: 78, lz: -14 },
+  // North-West & North Highland Slopes (behind Visitor Rotunda)
+  panda: { lx: -68, lz: -132 },
+  polarbear: { lx: -112, lz: -116 },
+  penguin: { lx: -42, lz: -152 },
+  fox: { lx: -24, lz: -140 },
+  // South-West Emerald Riverbank & Forest
+  gorilla: { lx: -94, lz: 64 },
+  peacock: { lx: -42, lz: 92 },
+  // South-East & East Savanna Foothills
+  lion: { lx: 118, lz: 84 },
+  kangaroo: { lx: 132, lz: 32 },
 };
+
+const HEAVY_STRIDE_SPECIES = new Set([
+  'brachio',
+  'diplodocus',
+  'tricera',
+  'stego',
+  'anky',
+  'elephant',
+  'rhino',
+  'hippo',
+  'trex',
+  'kingtrex',
+  'spino',
+  'indominus',
+  'therizino',
+]);
+
+const HERBIVORE_CLEARING_INDICES = [0, 1, 3, 5, 7] as const;
+const CARNIVORE_CLEARING_INDICES = [2, 4, 6] as const;
 
 function buildLocalLoopTrajectory(
   centerX: number,
@@ -1728,9 +1809,13 @@ function buildCreatureInstance(
       rawX = ix + showcase.lx;
       rawZ = iz + showcase.lz;
     } else {
-      const clearing = DINOSAUR_ISLAND_CLEARINGS[indexHint % DINOSAUR_ISLAND_CLEARINGS.length];
+      const clearingPool =
+        spec.diet === 'carnivore' ? CARNIVORE_CLEARING_INDICES : HERBIVORE_CLEARING_INDICES;
+      const clearing =
+        DINOSAUR_ISLAND_CLEARINGS[clearingPool[indexHint % clearingPool.length]] ??
+        DINOSAUR_ISLAND_CLEARINGS[indexHint % DINOSAUR_ISLAND_CLEARINGS.length];
       const ang = indexHint * 2.3999632 + h1 * 1.1;
-      const dist = 6 + h2 * Math.min(28, clearing.radius * 0.65);
+      const dist = 8 + h2 * Math.min(34, clearing.radius * 0.72);
       rawX = ix + clearing.localX + Math.cos(ang) * dist;
       rawZ = iz + clearing.localZ + Math.sin(ang) * dist;
     }
@@ -1744,9 +1829,11 @@ function buildCreatureInstance(
     nearX !== undefined
   );
   const firstTarget = trajectory.waypoints[trajectory.startIndex] ?? pos;
-  const startsRunning = AGILE_RUNNER_SPECIES.has(spec.id) && (h2 > 0.35 || nearX !== undefined);
+  const isHeavy = HEAVY_STRIDE_SPECIES.has(spec.id);
+  const isAgile = AGILE_RUNNER_SPECIES.has(spec.id);
+  const startsRunning = isAgile && !isHeavy && h2 > 0.25;
   const gait: SanctuaryGait = startsRunning ? 'run' : 'walk';
-  const gaitSpeedMultiplier = startsRunning ? 1.55 : 0.92;
+  const gaitSpeedMultiplier = startsRunning ? 1.12 : isHeavy ? 0.46 : isAgile ? 0.76 : 0.62;
 
   return {
     id: `sanc_${numericId}`,
@@ -1782,28 +1869,329 @@ function buildCreatureInstance(
     roarTimer: 0,
     eatingFoodId: null,
     moving: true,
+    behaviorState: spec.diet === 'carnivore' ? 'patrolling' : 'grazing',
+    headYaw: 0,
+    neckPitch: 0,
+    crouchFactor: 0,
+    tailWhip: 0,
+  };
+}
+
+export interface UniformWildlifeSpawnOptions {
+  /** Minimum natural distance (in meters) between any two land animals (default 24m). */
+  minDistanceM?: number;
+  /** Number of iterative repulsion/relaxation passes (default 18). */
+  iterations?: number;
+  /** Outer island land radius margin inside perimeter fence. */
+  maxRadiusM?: number;
+}
+
+/**
+ * Re-calculates the spawn positions of wildlife & dinosaur species across Dinosaur Island
+ * using deterministic iterative minimum-distance relaxation (Lloyd/Poisson repulsion) so
+ * every land animal maintains a uniform, natural-looking distance from its neighbors rather
+ * than clustering in groups — while respecting Crystal Lake, rivers, gate approaches, and
+ * ecological predator/herbivore habitats.
+ */
+export function recalculateUniformWildlifeSpawns(
+  creatures: readonly SanctuaryCreatureInstance[],
+  options: UniformWildlifeSpawnOptions = {}
+): SanctuaryCreatureInstance[] {
+  const minDistanceM = Math.max(12, options.minDistanceM ?? 24.0);
+  const iterations = Math.max(4, Math.min(40, Math.round(options.iterations ?? 18)));
+  const maxRadiusM = options.maxRadiusM ?? DINOSAUR_PERIMETER_WALL_RADIUS - 18;
+  const ix = DINOSAUR_ISLAND_CENTER.x;
+  const iz = DINOSAUR_ISLAND_CENTER.z;
+
+  // Clone array so input stays immutable
+  const result: SanctuaryCreatureInstance[] = creatures.map((c) => ({ ...c }));
+  const landIndices: number[] = [];
+  for (let i = 0; i < result.length; i++) {
+    if (result[i].domain === 'land') {
+      landIndices.push(i);
+    }
+  }
+  if (landIndices.length <= 1) return result;
+
+  // Keep positions clean: outside Crystal Lake, outside central arena, outside West/South gate mouths, inside perimeter
+  const projectValidLand = (wx: number, wz: number, seedIdx: number): { x: number; z: number } => {
+    let lx = wx - ix;
+    let lz = wz - iz;
+
+    // Avoid crowding right inside the South Grand Gate mouth (|lx| < 22, lz > 164)
+    if (Math.abs(lx) < 22 && lz > 164) {
+      lx = lx >= 0 ? 28 : -28;
+    }
+    // Avoid crowding right inside the West Front Promenade & Railway Gate mouth (lx < -150, lz in [-85, -18])
+    if (lx < -150 && lz > -85 && lz < -18) {
+      lz = lz < -50 ? -92 : -12;
+    }
+
+    // Push outside Crystal Lake basin
+    const ldx = lx - DINOSAUR_CRYSTAL_LAKE_CENTER.lx;
+    const ldz = lz - DINOSAUR_CRYSTAL_LAKE_CENTER.lz;
+    const rx = DINOSAUR_CRYSTAL_LAKE_RX + 8;
+    const rz = DINOSAUR_CRYSTAL_LAKE_RZ + 8;
+    if ((ldx * ldx) / (rx * rx) + (ldz * ldz) / (rz * rz) < 1.0) {
+      const ang = Math.atan2(ldz, ldx) || seedIdx * 1.93;
+      lx = DINOSAUR_CRYSTAL_LAKE_CENTER.lx + Math.cos(ang) * (rx + 4);
+      lz = DINOSAUR_CRYSTAL_LAKE_CENTER.lz + Math.sin(ang) * (rz + 4);
+    }
+
+    // Push outside central 26m arena core so isSanctuaryLandPointClear is strictly satisfied
+    const adx = lx;
+    const adz = lz - 8;
+    const ad = Math.hypot(adx, adz);
+    if (ad < 27) {
+      const ang = ad > 0.05 ? Math.atan2(adz, adx) : seedIdx * 2.3999632;
+      lx = Math.cos(ang) * 28.5;
+      lz = 8 + Math.sin(ang) * 28.5;
+    }
+
+    // Clamp cleanly inside island perimeter ring
+    const r = Math.hypot(lx, lz);
+    if (r > maxRadiusM && r > 0.001) {
+      lx = (lx / r) * maxRadiusM;
+      lz = (lz / r) * maxRadiusM;
+    }
+
+    return { x: ix + lx, z: iz + lz };
+  };
+
+  // Ecological paddock/habitat anchors so signature species stay in their themed enclosures/territories
+  // while STILL maintaining uniform spacing across every quadrant of the island
+  const habitatAnchor = (speciesId: string, a: number): { x: number; z: number; weight: number } => {
+    if (speciesId === 'raptor' || speciesId === 'dilopho' || speciesId === 'panther') {
+      const ang = (a * 1.9) % (Math.PI * 2);
+      return { x: ix - 124 + Math.cos(ang) * 16, z: iz - 26 + Math.sin(ang) * 16, weight: 0.24 };
+    }
+    if (speciesId === 'trex' || speciesId === 'indominus' || speciesId === 'giga') {
+      const ang = (a * 2.1) % (Math.PI * 2);
+      return { x: ix + 68 + Math.cos(ang) * 18, z: iz + 52 + Math.sin(ang) * 18, weight: 0.24 };
+    }
+    if (speciesId === 'brachio' || speciesId === 'triceratops' || speciesId === 'para') {
+      const ang = (a * 1.7) % (Math.PI * 2);
+      return { x: ix - 48 + Math.cos(ang) * 24, z: iz + 118 + Math.sin(ang) * 20, weight: 0.22 };
+    }
+    if (speciesId === 'spino' || speciesId === 'baryonyx' || speciesId === 'croc') {
+      const ang = (a * 2.3) % (Math.PI * 2);
+      return { x: ix + 88 + Math.cos(ang) * 18, z: iz - 64 + Math.sin(ang) * 18, weight: 0.22 };
+    }
+    if (speciesId === 'allo' || speciesId === 'carno' || speciesId === 'lion' || speciesId === 'tiger') {
+      const ang = (a * 2.0) % (Math.PI * 2);
+      return { x: ix - 14 + Math.cos(ang) * 22, z: iz - 108 + Math.sin(ang) * 20, weight: 0.18 };
+    }
+    // General wildlife: even Fibonacci-disk coverage so every quadrant and valley feels naturally populated
+    const targetAngle = a * 2.399963229728653;
+    const targetRadius = 38 + Math.sqrt((a + 0.5) / landIndices.length) * (maxRadiusM - 44);
+    return {
+      x: ix + Math.cos(targetAngle) * targetRadius,
+      z: iz + Math.sin(targetAngle) * targetRadius,
+      weight: 0.08,
+    };
+  };
+
+  // Seed initial jittered golden-angle ring separation for any tightly overlapped pairs
+  const xs = landIndices.map((idx) => result[idx].x);
+  const zs = landIndices.map((idx) => result[idx].z);
+  const dispX = new Float64Array(landIndices.length);
+  const dispZ = new Float64Array(landIndices.length);
+
+  for (let iter = 0; iter < iterations; iter++) {
+    dispX.fill(0);
+    dispZ.fill(0);
+    // Smooth cooling schedule for stable convergence without boundary bounce
+    const stepScale = 0.65 - (iter / iterations) * 0.22;
+
+    for (let a = 0; a < landIndices.length; a++) {
+      for (let b = a + 1; b < landIndices.length; b++) {
+        let dx = xs[a] - xs[b];
+        let dz = zs[a] - zs[b];
+        let dist = Math.hypot(dx, dz);
+        if (dist < minDistanceM) {
+          if (dist < 0.001) {
+            const ang = (a * 2.3999632 + b * 1.17) % (Math.PI * 2);
+            dx = Math.cos(ang);
+            dz = Math.sin(ang);
+            dist = 1.0;
+          }
+          const overlap = (minDistanceM - dist) * 0.55 * stepScale;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          dispX[a] += nx * overlap;
+          dispZ[a] += nz * overlap;
+          dispX[b] -= nx * overlap;
+          dispZ[b] -= nz * overlap;
+        }
+      }
+    }
+
+    // Apply repulsion plus ecological habitat / Fibonacci-disk uniformity pull
+    for (let a = 0; a < landIndices.length; a++) {
+      const anchor = habitatAnchor(result[landIndices[a]].speciesId, a);
+      const pull = iter < 6 ? anchor.weight : anchor.weight * 0.55;
+      const nx = xs[a] + dispX[a] + (anchor.x - xs[a]) * pull;
+      const nz = zs[a] + dispZ[a] + (anchor.z - zs[a]) * pull;
+      const clamped = projectValidLand(nx, nz, a + 1);
+      xs[a] = clamped.x;
+      zs[a] = clamped.z;
+    }
+  }
+
+  // Final pure-repulsion polish pass (no anchor pull) so animals near lake/perimeter edges never stack
+  const polishMin = Math.max(12, minDistanceM * 0.78);
+  for (let pass = 0; pass < 6; pass++) {
+    dispX.fill(0);
+    dispZ.fill(0);
+    let hadClosePair = false;
+    for (let a = 0; a < landIndices.length; a++) {
+      for (let b = a + 1; b < landIndices.length; b++) {
+        let dx = xs[a] - xs[b];
+        let dz = zs[a] - zs[b];
+        let dist = Math.hypot(dx, dz);
+        if (dist < polishMin) {
+          hadClosePair = true;
+          if (dist < 0.05) {
+            const ang = (a * 2.3999632 + b * 1.17 + pass * 0.7) % (Math.PI * 2);
+            dx = Math.cos(ang);
+            dz = Math.sin(ang);
+            dist = 1.0;
+          }
+          const push = (polishMin - dist) * 0.56;
+          const nx = dx / dist;
+          const nz = dz / dist;
+          dispX[a] += nx * push;
+          dispZ[a] += nz * push;
+          dispX[b] -= nx * push;
+          dispZ[b] -= nz * push;
+        }
+      }
+    }
+    if (!hadClosePair) break;
+    for (let a = 0; a < landIndices.length; a++) {
+      if (dispX[a] === 0 && dispZ[a] === 0) continue;
+      const clamped = projectValidLand(xs[a] + dispX[a], zs[a] + dispZ[a], a + 31 + pass);
+      xs[a] = clamped.x;
+      zs[a] = clamped.z;
+    }
+  }
+
+  // Write recalculated uniform positions & refresh local roaming waypoints around each new spawn!
+  for (let a = 0; a < landIndices.length; a++) {
+    const idx = landIndices[a];
+    const c = result[idx];
+    const spec = DINO_SANCTUARY_SPECIES_MAP.get(c.speciesId);
+    const nx = xs[a];
+    const nz = zs[a];
+    const loopR = spec && HEAVY_STRIDE_SPECIES.has(spec.id) ? 14 : 18;
+    const waypoints: SanctuaryPathPoint[] = [];
+    for (let k = 0; k < 5; k++) {
+      const ang = (k / 5) * Math.PI * 2 + (a % 7) * 0.45;
+      const wp = projectValidLand(
+        nx + Math.cos(ang) * loopR,
+        nz + Math.sin(ang) * loopR,
+        a * 7 + k
+      );
+      waypoints.push(wp);
+    }
+    const target = waypoints[0] ?? { x: nx, z: nz };
+    result[idx] = {
+      ...c,
+      x: nx,
+      z: nz,
+      targetX: target.x,
+      targetZ: target.z,
+      pathWaypoints: waypoints,
+      waypointIndex: 0,
+      heading: Math.atan2(target.x - nx, target.z - nz),
+    };
+  }
+
+  return result;
+}
+
+/**
+ * Re-spaces all currently active land wildlife & dinosaurs uniformly across Dinosaur Island.
+ */
+export function rebalanceSanctuaryWildlifeSpacing(
+  state: DinoSanctuaryState,
+  options: UniformWildlifeSpawnOptions = {}
+): DinoSanctuaryState {
+  const spaced = recalculateUniformWildlifeSpawns(state.creatures, options);
+  return {
+    ...state,
+    creatures: spaced,
+    lastMessage: `Re-spaced ${spaced.length} wildlife & dinosaurs uniformly across every zone of Dinosaur Island!`,
   };
 }
 
 /**
- * Populates Dinosaur Island with ALL 75 distinct Sanctuary species
- * (26 dinosaurs + 36 wildlife + 13 ocean/water dinosaurs, zero snakes).
+ * Populates Dinosaur Island with STRICTLY Dinosaurs & Prehistoric Marine Reptiles
+ * (ALL 26 Dinosaur species + 5 Prehistoric Ocean species, ZERO modern wildlife & ZERO snakes!),
+ * including extra grazing herd pairs & patrolling dinosaurs uniformly spaced across every zone.
  */
 export function createInitialDinoSanctuaryState(): DinoSanctuaryState {
-  const creatures: SanctuaryCreatureInstance[] = [];
+  const rawCreatures: SanctuaryCreatureInstance[] = [];
   let nextId = 1;
   let landIndex = 0;
   let skyIndex = 0;
   let oceanIndex = 0;
 
-  for (const spec of DINO_SANCTUARY_SPECIES) {
+  const allowedSpecs = DINO_SANCTUARY_SPECIES.filter((s) => isDinosaurIslandAllowedSpecies(s));
+  for (const spec of allowedSpecs) {
     const idx =
       spec.domain === 'land'
         ? landIndex++
         : spec.domain === 'sky'
         ? skyIndex++
         : oceanIndex++;
-    creatures.push(buildCreatureInstance(spec, nextId++, idx));
+    rawCreatures.push(buildCreatureInstance(spec, nextId++, idx));
+  }
+
+  // Add natural prehistoric herd companions for iconic land dinosaurs so all 8 clearings & 5 cages thrive!
+  const herdCompanionIds = [
+    'tricera',
+    'brachio',
+    'stego',
+    'para',
+    'gallimimus',
+    'ankylo',
+    'iguanodon',
+    'diplodocus',
+    'corytho',
+    'pachy',
+    'raptor',
+    'allosaurus',
+    'carno',
+    'spino',
+    'dilo',
+  ];
+  for (const sid of herdCompanionIds) {
+    const spec = DINO_SANCTUARY_SPECIES_MAP.get(sid);
+    if (!spec || !isDinosaurIslandAllowedSpecies(spec)) continue;
+    rawCreatures.push(buildCreatureInstance(spec, nextId++, landIndex++));
+  }
+
+  const creatures = recalculateUniformWildlifeSpawns(rawCreatures, {
+    minDistanceM: 24.0,
+    iterations: 20,
+  });
+
+  // Guarantee EVERY ONE of the 8 DINOSAUR_ISLAND_CLEARINGS starts populated with pure prehistoric dinosaurs
+  const coverage = getClearingDensityReport(creatures);
+  const clearingDinoPool = ['tricera', 'brachio', 'stego', 'para', 'raptor', 'allosaurus', 'ankylo', 'iguanodon'];
+  let fillIdx = 0;
+  for (const entry of coverage.perClearing) {
+    if (entry.count === 0) {
+      const sid = clearingDinoPool[fillIdx % clearingDinoPool.length];
+      fillIdx++;
+      const spec = DINO_SANCTUARY_SPECIES_MAP.get(sid);
+      if (spec && isDinosaurIslandAllowedSpecies(spec)) {
+        creatures.push(
+          buildCreatureInstance(spec, nextId++, landIndex++, entry.worldX, entry.worldZ)
+        );
+      }
+    }
   }
 
   return {
@@ -1838,30 +2226,32 @@ export function findSanctuaryCreatureBySpecies(
 
 export function resetDinoSanctuary(): DinoSanctuaryState {
   const fresh = createInitialDinoSanctuaryState();
-  fresh.lastMessage = 'Sanctuary restored with all 75 species walking & running on live paths!';
+  fresh.lastMessage = 'Dinosaur Island restored with pure prehistoric dinosaurs walking & migrating naturally!';
   return fresh;
 }
 
 /**
- * Instantly refreshes and repopulates the active scene if it feels empty:
- * - Ensures all 75 catalog species exist on active movement trajectories across Dinosaur Island
- * - Spawns a lively local group of walking & running predators and herbivores near the explorer
- *   (or along the South Grand Promenade) with arrival sparkle bursts.
+ * Instantly refreshes and repopulates Dinosaur Island with strictly prehistoric dinosaurs
+ * (zero modern wildlife) along active movement trajectories & clearings.
  */
 export function refreshSanctuaryPopulation(
   state: DinoSanctuaryState,
   explorerX?: number,
   explorerZ?: number
 ): DinoSanctuaryState {
-  // Start from a full fresh baseline if population dropped below 75, otherwise keep existing + ensure all 75 species exist
-  const existingSpecies = new Set(state.creatures.map((c) => c.speciesId));
-  let nextCreatures = [...state.creatures];
+  // Strip any stray non-dinosaur entries and ensure every allowed prehistoric species exists
+  let nextCreatures = state.creatures.filter((c) => {
+    const spec = DINO_SANCTUARY_SPECIES_MAP.get(c.speciesId);
+    return spec ? isDinosaurIslandAllowedSpecies(spec) : false;
+  });
+  const existingSpecies = new Set(nextCreatures.map((c) => c.speciesId));
   let nextId = state.nextId;
   const newBursts: SanctuaryBurstEvent[] = [];
 
-  // 1. Restore any missing species from the 75-species catalog onto defined trajectories
+  // 1. Restore any missing prehistoric dinosaur species onto defined trajectories
   let restoreIdx = 0;
   for (const spec of DINO_SANCTUARY_SPECIES) {
+    if (!isDinosaurIslandAllowedSpecies(spec)) continue;
     if (!existingSpecies.has(spec.id)) {
       const created = buildCreatureInstance(spec, nextId, restoreIdx++);
       nextCreatures.push(created);
@@ -1869,7 +2259,7 @@ export function refreshSanctuaryPopulation(
     }
   }
 
-  // 2. Determine active focal spot on Dinosaur Island (near explorer if on island, otherwise South Grand Promenade!)
+  // 2. Determine active focal spot on Dinosaur Island (near explorer if on island, otherwise West Front Plaza!)
   const ix = DINOSAUR_ISLAND_CENTER.x;
   const iz = DINOSAUR_ISLAND_CENTER.z;
   const explorerOnIsland =
@@ -1877,18 +2267,18 @@ export function refreshSanctuaryPopulation(
     explorerZ !== undefined &&
     Math.hypot(explorerX - ix, explorerZ - iz) <= DINOSAUR_ISLAND_LAND_RADIUS + 35;
 
-  const focusX = explorerOnIsland && explorerX !== undefined ? explorerX : ix;
-  const focusZ = explorerOnIsland && explorerZ !== undefined ? explorerZ : iz + 196;
+  const focusX = explorerOnIsland && explorerX !== undefined ? explorerX : ix - 140;
+  const focusZ = explorerOnIsland && explorerZ !== undefined ? explorerZ : iz + 12;
 
-  // 3. Spawn a vibrant immediate burst of 3 predators + 4 herbivores + 1 soaring flyer right along local movement paths!
-  const refreshPredators = ['raptor', 'trex', 'tiger', 'panther', 'spino', 'allosaurus', 'carno', 'lion'];
-  const refreshHerbivores = ['tricera', 'brachio', 'stego', 'giraffe', 'elephant', 'zebra', 'gallimimus', 'para'];
-  const refreshSky = ['ptero', 'quetzal', 'eagle'];
+  // 3. Spawn a vibrant immediate burst of strictly prehistoric dinosaurs!
+  const refreshPredators = ['raptor', 'trex', 'spino', 'allosaurus', 'carno', 'dilo', 'giga', 'baryonyx'];
+  const refreshHerbivores = ['tricera', 'brachio', 'stego', 'ankylo', 'iguanodon', 'diplodocus', 'gallimimus', 'para'];
+  const refreshSky = ['ptero', 'quetzal'];
   let seed = state.wave.seed + nextId * 13 + 7;
 
   const spawnLocal = (speciesId: string, ringRadius: number, burstColor: number, preferRun: boolean) => {
     const spec = DINO_SANCTUARY_SPECIES_MAP.get(speciesId);
-    if (!spec) return;
+    if (!spec || !isDinosaurIslandAllowedSpecies(spec)) return;
     const rAng = nextWaveRand(seed);
     seed = rAng.nextSeed;
     const rDist = nextWaveRand(seed);
@@ -1904,8 +2294,9 @@ export function refreshSanctuaryPopulation(
     );
     if (created.domain === 'land') {
       created.gait = preferRun ? 'run' : 'walk';
-      created.gaitSpeedMultiplier = preferRun ? 1.6 : 0.95;
-      created.mood = preferRun ? 'Running Trail' : 'Walking Path';
+      created.gaitSpeedMultiplier = preferRun ? 1.35 : 0.85;
+      created.mood = preferRun ? 'Stalking Trail' : 'Foraging Herd';
+      created.behaviorState = spec.diet === 'carnivore' ? 'stalking' : 'grazing';
       created.moving = true;
     }
     created.happyBounce = 0.9;
@@ -1933,7 +2324,7 @@ export function refreshSanctuaryPopulation(
   }
   spawnLocal(refreshSky[waveOffset % refreshSky.length], 28, 0x5cc8ff, false);
 
-  // 4. Trim gracefully if above max budget while preserving all 75 unique species & nearby creatures
+  // 4. Trim gracefully if above max budget while preserving unique prehistoric species & nearby creatures
   if (nextCreatures.length > DINO_SANCTUARY_MAX_CREATURES) {
     const excess = nextCreatures.length - DINO_SANCTUARY_MAX_CREATURES;
     const speciesCounts = new Map<string, number>();
@@ -1968,7 +2359,7 @@ export function refreshSanctuaryPopulation(
     creatures: nextCreatures,
     bursts: [...state.bursts.slice(-10), ...newBursts].slice(-20),
     nextId,
-    lastMessage: `Population refreshed! ${nextCreatures.length} animals walking & running along live paths.`,
+    lastMessage: `Dinosaur herds refreshed! ${nextCreatures.length} prehistoric dinosaurs roaming & migrating.`,
     wave: {
       ...state.wave,
       waveNumber: state.wave.waveNumber + 1,
@@ -1982,6 +2373,7 @@ export function refreshSanctuaryPopulation(
   };
 }
 
+// Strictly prehistoric dinosaurs ONLY on Dinosaur Island!
 const PROCEDURAL_PREDATOR_POOL: readonly string[] = [
   'raptor',
   'allosaurus',
@@ -1995,11 +2387,6 @@ const PROCEDURAL_PREDATOR_POOL: readonly string[] = [
   'indominus',
   'kingtrex',
   'dimetrodon',
-  'lion',
-  'tiger',
-  'panther',
-  'wolf',
-  'cheetah',
 ];
 
 const PROCEDURAL_HERBIVORE_POOL: readonly string[] = [
@@ -2015,21 +2402,16 @@ const PROCEDURAL_HERBIVORE_POOL: readonly string[] = [
   'stygimoloch',
   'gallimimus',
   'corytho',
-  'elephant',
-  'giraffe',
-  'deer',
-  'rhino',
-  'bison',
-  'zebra',
 ];
 
 const PROCEDURAL_SKY_OCEAN_POOL: readonly string[] = [
   'ptero',
   'quetzal',
-  'eagle',
   'mosasaurus',
   'plesiosaur',
   'ichthyosaur',
+  'megalodon',
+  'dunkleosteus',
 ];
 
 function nextWaveRand(seed: number): { value: number; nextSeed: number } {
@@ -2358,7 +2740,7 @@ export function spawnSanctuaryCreature(
   nearZ?: number
 ): DinoSanctuaryState {
   const spec = DINO_SANCTUARY_SPECIES_MAP.get(speciesId);
-  if (!spec) return state;
+  if (!spec || !isDinosaurIslandAllowedSpecies(spec)) return state;
 
   const numericId = state.nextId;
   const created = buildCreatureInstance(spec, numericId, numericId, nearX, nearZ);
@@ -2564,9 +2946,11 @@ export function feedSelectedSanctuaryCreature(
 }
 
 /**
- * Steps all 75+ Dinosaur Island sanctuary creatures, food seeking/eating,
- * drinking near Crystal Lake, roaring, sky soaring, ocean swimming, and
- * real-time procedural predator/herbivore clearing waves.
+ * Steps all Dinosaur Island prehistoric dinosaurs & marine reptiles with:
+ * - Seasonal & weather habitat migrations between dinosaur paddocks/cages
+ * - Authentic species-accurate predator stalking, crouching, territorial roars, curved flanking arcs
+ * - Realistic herbivore grazing, armored defensive stances, agile herd fleeing & canopy browsing
+ * - Smooth natural momentum turning, head-turn gaze tracking & tail balance kinematics
  */
 export function stepDinoSanctuaryState(
   state: DinoSanctuaryState,
@@ -2574,7 +2958,9 @@ export function stepDinoSanctuaryState(
   elapsed: number,
   explorerX?: number,
   explorerZ?: number,
-  onIsland = false
+  onIsland = false,
+  season: SeasonType = 'spring',
+  weather: WeatherType = 'clear'
 ): DinoSanctuaryState {
   const safeDt = Math.min(0.1, Math.max(0, dt));
   if (safeDt <= 0) return state;
@@ -2587,6 +2973,22 @@ export function stepDinoSanctuaryState(
   const foodsByDiet = {
     herbivore: state.foods.filter((f) => f.kind === 'leaves'),
     carnivore: state.foods.filter((f) => f.kind === 'meat'),
+  };
+
+  // Pre-collect land carnivore positions so nearby herbivores naturally react (defend or flee!)
+  const landCarnivores: { id: string; x: number; z: number }[] = [];
+  const landHerbivores: { id: string; x: number; z: number }[] = [];
+  for (const cr of state.creatures) {
+    if (cr.domain !== 'land') continue;
+    if (cr.diet === 'carnivore') landCarnivores.push({ id: cr.id, x: cr.x, z: cr.z });
+    else landHerbivores.push({ id: cr.id, x: cr.x, z: cr.z });
+  }
+
+  const normalizeAngle = (a: number): number => {
+    let out = a;
+    while (out > Math.PI) out -= Math.PI * 2;
+    while (out < -Math.PI) out += Math.PI * 2;
+    return out;
   };
 
   const nextCreatures = state.creatures.map((c, idx) => {
@@ -2605,7 +3007,7 @@ export function stepDinoSanctuaryState(
       const heading =
         dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : c.heading;
       const stateTimer = c.stateTimer - safeDt;
-      const mood = happyBounce > 0.1 ? c.mood : 'Soaring High';
+      const mood = happyBounce > 0.1 ? c.mood : 'Soaring Thermal';
       return {
         ...c,
         x,
@@ -2618,6 +3020,7 @@ export function stepDinoSanctuaryState(
         stateTimer: stateTimer > 0 ? stateTimer : 6,
         mood,
         moving: true,
+        behaviorState: 'patrolling' as DinoBehaviorState,
       };
     }
 
@@ -2627,16 +3030,12 @@ export function stepDinoSanctuaryState(
       const waveR = c.orbitRadius + Math.sin(elapsed * 0.55 + c.phase) * 5.5;
       const x = c.orbitCenterX + Math.cos(orbitAngle) * waveR;
       const z = c.orbitCenterZ + Math.sin(orbitAngle) * waveR;
-      const breach =
-        c.speciesId === 'dolphin' || c.speciesId === 'orca'
-          ? Math.max(0, Math.sin(elapsed * 1.35 + c.phase) - 0.72) * 5.5
-          : 0;
-      const y = c.swimDepth + Math.sin(elapsed * 1.6 + c.phase) * 0.32 + breach;
+      const y = c.swimDepth + Math.sin(elapsed * 1.6 + c.phase) * 0.32;
       const dx = x - c.x;
       const dz = z - c.z;
       const heading =
         dx * dx + dz * dz > 1e-6 ? Math.atan2(dx, dz) : c.heading;
-      const mood = happyBounce > 0.1 ? c.mood : breach > 0.35 ? 'Leaping!' : 'Swimming';
+      const mood = happyBounce > 0.1 ? c.mood : 'Cruising Lagoon';
       return {
         ...c,
         x,
@@ -2648,10 +3047,11 @@ export function stepDinoSanctuaryState(
         roarTimer,
         mood,
         moving: true,
+        behaviorState: 'patrolling' as DinoBehaviorState,
       };
     }
 
-    // Land creatures: check for matching food within 75m first!
+    // 1. Land creatures: check for matching dropped food within 75m first!
     const matchingFoods = foodsByDiet[c.diet];
     let nearestFood: SanctuaryFoodItem | null = null;
     let nearestFoodDistSq = 75 * 75;
@@ -2688,9 +3088,12 @@ export function stepDinoSanctuaryState(
           stateTimer: 3.8,
           eatingFoodId: null,
           moving: false,
+          behaviorState: 'grazing' as DinoBehaviorState,
+          neckPitch: 0.42,
+          crouchFactor: 0.12,
         };
       }
-      const stepDist = Math.min(dist, c.speed * 1.55 * safeDt);
+      const stepDist = Math.min(dist, c.speed * 1.45 * safeDt);
       const dirX = (nearestFood.x - c.x) / Math.max(0.001, dist);
       const dirZ = (nearestFood.z - c.z) / Math.max(0.001, dist);
       const nextX = c.x + dirX * stepDist;
@@ -2704,17 +3107,66 @@ export function stepDinoSanctuaryState(
         targetX: nearestFood.x,
         targetZ: nearestFood.z,
         gait: 'run' as SanctuaryGait,
-        gaitSpeedMultiplier: 1.55,
+        gaitSpeedMultiplier: 1.45,
         mood: 'Hungry!',
         happyBounce,
         roarTimer,
         eatingFoodId: nearestFood.id,
         moving: true,
+        behaviorState: 'chasing' as DinoBehaviorState,
+        headYaw: 0,
+        neckPitch: 0.14,
+        crouchFactor: 0.18,
       };
     }
 
-    // Defined multi-waypoint trajectory traversal: animals walk or run continuously along
-    // their pathWaypoints (smoothly cycling walk/run pace without remaining static!)
+    // 2. Seasonal & weather habitat migration resolution across Dinosaur Island's 5 paddocks!
+    const migrationGroup = classifyDinosaurMigrationGroup(c.speciesId, c.diet);
+    const migrationTarget = resolveDinoSeasonalHabitatTarget(migrationGroup, season, weather);
+    const distToMigration = Math.hypot(migrationTarget.worldX - c.x, migrationTarget.worldZ - c.z);
+    const isMigratingToHabitat = distToMigration > migrationTarget.radius * 0.92;
+
+    const isHeavy = HEAVY_STRIDE_SPECIES.has(c.speciesId);
+    const isAgile = AGILE_RUNNER_SPECIES.has(c.speciesId);
+    const isApexPredator = APEX_CARNIVORE_IDS.has(c.speciesId);
+    const isPackHunter = PACK_HUNTER_IDS.has(c.speciesId);
+    const isArmoredDefender = ARMORED_DEFENDER_IDS.has(c.speciesId);
+    const isSauropod = SAUROPOD_BROWSER_IDS.has(c.speciesId);
+
+    // 3. Reactive real-dinosaur awareness: explorer proximity & nearby predator/prey encounters
+    const hasExplorer = onIsland && explorerX !== undefined && explorerZ !== undefined;
+    const expDx = hasExplorer ? explorerX! - c.x : 9999;
+    const expDz = hasExplorer ? explorerZ! - c.z : 9999;
+    const expDist = hasExplorer ? Math.hypot(expDx, expDz) : 9999;
+
+    let nearestPredDist = 9999;
+    let nearestPredX = c.x;
+    let nearestPredZ = c.z;
+    if (c.diet === 'herbivore') {
+      for (const p of landCarnivores) {
+        const d = Math.hypot(p.x - c.x, p.z - c.z);
+        if (d < nearestPredDist) {
+          nearestPredDist = d;
+          nearestPredX = p.x;
+          nearestPredZ = p.z;
+        }
+      }
+    }
+
+    let nearestPreyDist = 9999;
+    let nearestPreyX = c.x;
+    let nearestPreyZ = c.z;
+    if (c.diet === 'carnivore') {
+      for (const h of landHerbivores) {
+        const d = Math.hypot(h.x - c.x, h.z - c.z);
+        if (d < nearestPreyDist) {
+          nearestPreyDist = d;
+          nearestPreyX = h.x;
+          nearestPreyZ = h.z;
+        }
+      }
+    }
+
     let stateTimer = c.stateTimer - safeDt;
     let waypointIndex = c.waypointIndex;
     let targetX = c.targetX;
@@ -2723,62 +3175,212 @@ export function stepDinoSanctuaryState(
     let moving = c.moving;
     let nextRoar = roarTimer;
     let gait: SanctuaryGait = c.gait === 'run' ? 'run' : 'walk';
-    let gaitSpeedMultiplier = c.gaitSpeedMultiplier || (gait === 'run' ? 1.55 : 0.92);
+    let gaitSpeedMultiplier = c.gaitSpeedMultiplier || (gait === 'run' ? 1.25 : 0.72);
+    let behaviorState: DinoBehaviorState = c.behaviorState ?? 'patrolling';
+    let desiredHeadYaw = 0;
+    let desiredNeckPitch = 0;
+    let desiredCrouch = 0;
+    let desiredTailWhip = 0;
 
-    const hasPath = c.pathWaypoints.length >= 2;
-    if (hasPath) {
-      const activeWp = c.pathWaypoints[waypointIndex % c.pathWaypoints.length];
-      targetX = activeWp.x;
-      targetZ = activeWp.z;
-    }
-
-    const toTx = targetX - c.x;
-    const toTz = targetZ - c.z;
-    const distTarget = Math.hypot(toTx, toTz);
-
-    // Resume walking/running promptly after brief celebratory eating pause
-    if (!moving && stateTimer <= 0) {
-      moving = true;
-      stateTimer = 4.5;
-    }
-
-    // Advance along the defined multi-waypoint trajectory when arriving at current waypoint
-    if (moving && distTarget < 2.6 && hasPath) {
-      const len = c.pathWaypoints.length;
-      waypointIndex = (waypointIndex + c.pathDirection + len) % len;
-      const nextWp = c.pathWaypoints[waypointIndex];
-      targetX = nextWp.x;
-      targetZ = nextWp.z;
-
-      // Dynamically switch between brisk running bursts & steady walking along the trajectory
-      const h = deterministicHash(idx * 17.3 + waypointIndex * 5.9 + Math.floor(elapsed) * 0.41);
-      const isAgile = AGILE_RUNNER_SPECIES.has(c.speciesId);
-      const shouldRun = isAgile ? h < 0.68 : h < 0.28;
-      gait = shouldRun ? 'run' : 'walk';
-      gaitSpeedMultiplier = shouldRun ? (isAgile ? 1.65 : 1.38) : 0.92;
-      stateTimer = 4.0 + h * 4.5;
-
-      const distLake = Math.hypot(
-        c.x - (DINOSAUR_ISLAND_CENTER.x + DINOSAUR_CRYSTAL_LAKE_CENTER.lx),
-        c.z - (DINOSAUR_ISLAND_CENTER.z + DINOSAUR_CRYSTAL_LAKE_CENTER.lz)
-      );
-      if (c.category === 'dino' && c.diet === 'carnivore' && h < 0.22) {
-        mood = 'Prowling & Roaring';
-        nextRoar = 1.4;
-      } else if (distLake < DINOSAUR_CRYSTAL_LAKE_RX + 26) {
-        mood = shouldRun ? 'Loping by Lake' : 'Lakeside Stroll';
+    // A. Authentic Dinosaur Reactions!
+    if (c.diet === 'carnivore' && expDist < 36) {
+      const angleToExp = Math.atan2(expDx, expDz);
+      desiredHeadYaw = Math.max(-0.68, Math.min(0.68, normalizeAngle(angleToExp - c.heading)));
+      if (isApexPredator && expDist < 22) {
+        // Apex T-Rex / Spino / Giga: territorial threat display + seismic roar while keeping respectful viewing distance (~11m)
+        behaviorState = 'roaring';
+        moving = expDist > 13.5;
+        gait = 'walk';
+        gaitSpeedMultiplier = 0.56;
+        targetX = explorerX! - (expDx / Math.max(1, expDist)) * 11.5;
+        targetZ = explorerZ! - (expDz / Math.max(1, expDist)) * 11.5;
+        mood = 'Territorial Roar!';
+        if (nextRoar <= 0.05) nextRoar = 2.1;
+        desiredNeckPitch = -0.34;
+        desiredCrouch = 0.24;
+        desiredTailWhip = 0.95;
+      } else if (isPackHunter && expDist < 28) {
+        // Velociraptor / Dilophosaurus / Carnotaurus: low stalking crouch + curved flanking orbit!
+        behaviorState = 'stalking';
+        moving = true;
+        gait = expDist > 18 ? 'run' : 'walk';
+        gaitSpeedMultiplier = expDist > 18 ? 1.15 : 0.68;
+        const flankSide = idx % 2 === 0 ? 1 : -1;
+        const flankAng = Math.atan2(-expDz, -expDx) + flankSide * 1.18;
+        const desiredOrbitR = 13.5;
+        targetX = explorerX! + Math.cos(flankAng) * desiredOrbitR;
+        targetZ = explorerZ! + Math.sin(flankAng) * desiredOrbitR;
+        mood = 'Flanking & Stalking';
+        desiredCrouch = 0.58;
+        desiredNeckPitch = 0.22;
+        desiredTailWhip = 0.72;
       } else {
-        mood = shouldRun ? 'Running Trail' : 'Walking Path';
+        // Curious predator locks gaze & slowly stalks closer
+        behaviorState = 'stalking';
+        moving = true;
+        gait = 'walk';
+        gaitSpeedMultiplier = 0.62;
+        const flankAng = Math.atan2(-expDz, -expDx) + (idx % 2 === 0 ? 0.55 : -0.55);
+        targetX = explorerX! + Math.cos(flankAng) * 16;
+        targetZ = explorerZ! + Math.sin(flankAng) * 16;
+        mood = 'Tracking Scent';
+        desiredCrouch = 0.34;
+        desiredNeckPitch = 0.12;
+        desiredTailWhip = 0.45;
       }
-    } else if (moving && stateTimer <= 0) {
-      // Mid-segment pace variation so herds alternate organically between walking and running
-      const h = deterministicHash(idx * 23.1 + Math.floor(elapsed * 2) * 0.67);
-      const isAgile = AGILE_RUNNER_SPECIES.has(c.speciesId);
-      const shouldRun = isAgile ? h < 0.62 : h < 0.24;
-      gait = shouldRun ? 'run' : 'walk';
-      gaitSpeedMultiplier = shouldRun ? (isAgile ? 1.62 : 1.35) : 0.92;
-      stateTimer = 4.5 + h * 4.5;
-      mood = shouldRun ? 'Running Trail' : 'Walking Path';
+    } else if (c.diet === 'carnivore' && nearestPreyDist < 34 && nearestPreyDist > 9.5) {
+      // Natural predator-prey stalking across the island (curved ambush approach)
+      const pDx = nearestPreyX - c.x;
+      const pDz = nearestPreyZ - c.z;
+      const angleToPrey = Math.atan2(pDx, pDz);
+      desiredHeadYaw = Math.max(-0.6, Math.min(0.6, normalizeAngle(angleToPrey - c.heading)));
+      const inPounceRange = nearestPreyDist < 19;
+      behaviorState = inPounceRange ? 'chasing' : 'stalking';
+      moving = true;
+      gait = inPounceRange ? 'run' : 'walk';
+      gaitSpeedMultiplier = inPounceRange ? (isPackHunter ? 1.38 : 1.05) : 0.55;
+      const curveAng = Math.atan2(pDz, pDx) + (idx % 2 === 0 ? 0.28 : -0.28);
+      targetX = c.x + Math.cos(curveAng) * 16;
+      targetZ = c.z + Math.sin(curveAng) * 16;
+      mood = inPounceRange ? 'Hunting Burst' : 'Crouched Stalk';
+      desiredCrouch = inPounceRange ? 0.35 : 0.62;
+      desiredNeckPitch = 0.16;
+      desiredTailWhip = inPounceRange ? 0.85 : 0.45;
+    } else if (c.diet === 'herbivore' && (nearestPredDist < 26 || (expDist < 15 && !isSauropod))) {
+      // Real herbivore instincts: armored dinosaurs hold ground & defend, agile runners flee in curved arcs!
+      const threatX = nearestPredDist < 26 ? nearestPredX : explorerX!;
+      const threatZ = nearestPredDist < 26 ? nearestPredZ : explorerZ!;
+      const tDx = threatX - c.x;
+      const tDz = threatZ - c.z;
+      const tDist = Math.max(1, Math.hypot(tDx, tDz));
+
+      if (isArmoredDefender) {
+        // Triceratops / Stegosaurus / Ankylosaurus: face threat boldly, lower horns/plates, whip tail!
+        behaviorState = 'defending';
+        moving = false;
+        gait = 'walk';
+        gaitSpeedMultiplier = 0.3;
+        targetX = threatX;
+        targetZ = threatZ;
+        mood = 'Defensive Stance!';
+        desiredHeadYaw = Math.max(-0.45, Math.min(0.45, normalizeAngle(Math.atan2(tDx, tDz) - c.heading)));
+        desiredNeckPitch = 0.34;
+        desiredCrouch = 0.22;
+        desiredTailWhip = 1.0;
+        if (nextRoar <= 0.05 && nearestPredDist < 20) nextRoar = 1.3;
+      } else {
+        // Gallimimus / Parasaurolophus / Iguanodon: alert curved herd sprint away from predator
+        behaviorState = 'fleeing';
+        moving = true;
+        gait = 'run';
+        gaitSpeedMultiplier = isAgile ? 1.48 : 1.18;
+        const fleeAng = Math.atan2(-tDz, -tDx) + Math.sin(elapsed * 0.7 + c.phase) * 0.42;
+        targetX = c.x + Math.cos(fleeAng) * 28;
+        targetZ = c.z + Math.sin(fleeAng) * 28;
+        mood = 'Alert Herd Dash!';
+        desiredNeckPitch = -0.14;
+        desiredTailWhip = 0.65;
+      }
+    } else if (isMigratingToHabitat) {
+      // Seasonal migration journey between paddocks/cages!
+      behaviorState = 'migrating';
+      moving = true;
+      gait = 'walk';
+      gaitSpeedMultiplier = isHeavy ? 0.56 : isAgile ? 0.88 : 0.74;
+      const swayAng = Math.atan2(migrationTarget.worldZ - c.z, migrationTarget.worldX - c.x) +
+        Math.sin(elapsed * 0.35 + c.phase) * 0.24;
+      const stepLook = Math.min(distToMigration, 28);
+      targetX = c.x + Math.cos(swayAng) * stepLook;
+      targetZ = c.z + Math.sin(swayAng) * stepLook;
+      mood = `Migrating → ${migrationTarget.zoneName}`;
+      desiredNeckPitch = isSauropod ? -0.18 : 0.04;
+      desiredTailWhip = 0.25;
+    } else {
+      // Normal local habitat roaming, grazing, drinking & resting inside seasonal paddock
+      const hasPath = c.pathWaypoints.length >= 2;
+      if (hasPath) {
+        const activeWp = c.pathWaypoints[waypointIndex % c.pathWaypoints.length];
+        // Gently blend local path waypoint toward seasonal paddock center so herds stay naturally centered there!
+        targetX = activeWp.x * 0.55 + migrationTarget.worldX * 0.45;
+        targetZ = activeWp.z * 0.55 + migrationTarget.worldZ * 0.45;
+      } else {
+        targetX = migrationTarget.worldX;
+        targetZ = migrationTarget.worldZ;
+      }
+
+      const toTx = targetX - c.x;
+      const toTz = targetZ - c.z;
+      const distTarget = Math.hypot(toTx, toTz);
+
+      if (!moving && stateTimer <= 0) {
+        moving = true;
+        stateTimer = 6.5;
+      }
+
+      if (moving && distTarget < 3.6 && hasPath) {
+        const len = c.pathWaypoints.length;
+        waypointIndex = (waypointIndex + c.pathDirection + len) % len;
+        const h = deterministicHash(idx * 17.3 + waypointIndex * 5.9 + Math.floor(elapsed) * 0.41);
+        const distLake = Math.hypot(
+          c.x - (DINOSAUR_ISLAND_CENTER.x + DINOSAUR_CRYSTAL_LAKE_CENTER.lx),
+          c.z - (DINOSAUR_ISLAND_CENTER.z + DINOSAUR_CRYSTAL_LAKE_CENTER.lz)
+        );
+
+        if (h < 0.34) {
+          moving = false;
+          gait = 'walk';
+          gaitSpeedMultiplier = isHeavy ? 0.44 : 0.56;
+          stateTimer = 4.2 + h * 11.5;
+          if (c.diet === 'carnivore') {
+            behaviorState = h < 0.14 ? 'resting' : 'stalking';
+            mood = h < 0.14 ? 'Resting in Shade' : 'Surveying Territory';
+            if (h < 0.12) nextRoar = 1.6;
+          } else if (distLake < DINOSAUR_CRYSTAL_LAKE_RX + 30) {
+            behaviorState = 'grazing';
+            mood = 'Drinking by Lake';
+          } else {
+            behaviorState = 'grazing';
+            mood = isSauropod ? 'Canopy Browsing' : 'Grazing Ferns';
+          }
+        } else {
+          const shouldRun = isAgile && !isHeavy ? h > 0.8 : false;
+          gait = shouldRun ? 'run' : 'walk';
+          gaitSpeedMultiplier = shouldRun ? 1.2 : isHeavy ? 0.46 : isAgile ? 0.74 : 0.6;
+          stateTimer = 6.2 + h * 5.5;
+          behaviorState = c.diet === 'carnivore' ? 'patrolling' : 'grazing';
+          mood =
+            c.diet === 'carnivore'
+              ? 'Prowling Paddock'
+              : isHeavy
+              ? 'Heavy Herd Stride'
+              : 'Foraging Trail';
+        }
+      } else if (moving && stateTimer <= 0) {
+        const h = deterministicHash(idx * 23.1 + Math.floor(elapsed * 1.5) * 0.67);
+        const shouldRun = isAgile && !isHeavy ? h > 0.82 : false;
+        gait = shouldRun ? 'run' : 'walk';
+        gaitSpeedMultiplier = shouldRun ? 1.18 : isHeavy ? 0.46 : isAgile ? 0.72 : 0.58;
+        stateTimer = 6.5 + h * 5.5;
+        behaviorState = c.diet === 'carnivore' ? 'patrolling' : 'grazing';
+        mood = isHeavy ? 'Heavy Herd Stride' : 'Foraging Trail';
+      }
+
+      if (!moving) {
+        if (behaviorState === 'grazing') {
+          desiredNeckPitch = isSauropod
+            ? -0.22 + Math.sin(elapsed * 1.3 + c.phase) * 0.25
+            : 0.42 + Math.sin(elapsed * 2.1 + c.phase) * 0.14;
+          desiredHeadYaw = Math.sin(elapsed * 0.85 + c.phase) * 0.28;
+        } else if (behaviorState === 'resting') {
+          desiredCrouch = 0.42;
+          desiredNeckPitch = 0.18;
+        } else {
+          desiredHeadYaw = Math.sin(elapsed * 1.1 + c.phase) * 0.48;
+        }
+      } else {
+        desiredHeadYaw = Math.sin(elapsed * 0.9 + c.phase) * 0.16;
+        desiredNeckPitch = isSauropod ? -0.14 : 0.04;
+      }
     }
 
     let nextX = c.x;
@@ -2789,19 +3391,29 @@ export function stepDinoSanctuaryState(
     const moveDz = targetZ - c.z;
     const moveDist = Math.hypot(moveDx, moveDz);
 
-    if (moving && moveDist > 0.15) {
-      const step = Math.min(moveDist, c.speed * gaitSpeedMultiplier * safeDt);
-      const dirX = moveDx / moveDist;
-      const dirZ = moveDz / moveDist;
-      const candidate = clampLandPoint(c.x + dirX * step, c.z + dirZ * step, idx);
-      nextX = candidate.x;
-      nextZ = candidate.z;
-      const desiredHeading = Math.atan2(dirX, dirZ);
-      let diff = desiredHeading - heading;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      heading += diff * Math.min(1, safeDt * (gait === 'run' ? 6.5 : 4.8));
+    if (moveDist > 0.15) {
+      const desiredHeading = Math.atan2(moveDx, moveDz);
+      const diff = normalizeAngle(desiredHeading - heading);
+      const turnRate = isHeavy ? 1.35 : behaviorState === 'stalking' ? 2.4 : gait === 'run' ? 3.4 : 2.15;
+      heading += diff * Math.min(1, safeDt * turnRate);
+
+      if (moving) {
+        // Momentum-aligned stepping along actual body heading (no sideways crab-sliding!)
+        const alignSlow = Math.max(0.45, Math.cos(Math.min(Math.PI * 0.5, Math.abs(diff))));
+        const step = Math.min(moveDist, c.speed * gaitSpeedMultiplier * alignSlow * safeDt);
+        const candX = c.x + Math.sin(heading) * step;
+        const candZ = c.z + Math.cos(heading) * step;
+        const candidate = clampLandPoint(candX, candZ, idx);
+        nextX = candidate.x;
+        nextZ = candidate.z;
+      }
     }
+
+    const lerpRate = Math.min(1, safeDt * 4.5);
+    const headYaw = (c.headYaw ?? 0) + (desiredHeadYaw - (c.headYaw ?? 0)) * lerpRate;
+    const neckPitch = (c.neckPitch ?? 0) + (desiredNeckPitch - (c.neckPitch ?? 0)) * lerpRate;
+    const crouchFactor = (c.crouchFactor ?? 0) + (desiredCrouch - (c.crouchFactor ?? 0)) * lerpRate;
+    const tailWhip = (c.tailWhip ?? 0) + (desiredTailWhip - (c.tailWhip ?? 0)) * lerpRate;
 
     return {
       ...c,
@@ -2819,6 +3431,12 @@ export function stepDinoSanctuaryState(
       roarTimer: nextRoar,
       eatingFoodId: null,
       moving,
+      behaviorState,
+      headYaw,
+      neckPitch,
+      crouchFactor,
+      tailWhip,
+      migrationZoneName: migrationTarget.zoneName,
     };
   });
 
@@ -2901,7 +3519,9 @@ function summarizeCreature(
 export function extractDinoSanctuaryHud(
   state: DinoSanctuaryState,
   refX: number,
-  refZ: number
+  refZ: number,
+  season: SeasonType = 'spring',
+  weather: WeatherType = 'clear'
 ): DinoSanctuaryHudState {
   let dinoCount = 0;
   let wildlifeCount = 0;
@@ -2933,10 +3553,11 @@ export function extractDinoSanctuaryHud(
   }
 
   const coverage = getClearingDensityReport(state.creatures);
+  const allowedSpeciesCount = DINO_SANCTUARY_SPECIES.filter((s) => isDinosaurIslandAllowedSpecies(s)).length;
 
   return {
     population: state.creatures.length,
-    speciesCount: DINO_SANCTUARY_SPECIES.length,
+    speciesCount: allowedSpeciesCount,
     dinoCount,
     wildlifeCount,
     oceanCount,
@@ -2956,5 +3577,6 @@ export function extractDinoSanctuaryHud(
       filledClearings: coverage.filled,
       totalClearings: coverage.total,
     },
+    migration: buildSeasonalMigrationSummary(season, weather, 'dinosaur_island'),
   };
 }

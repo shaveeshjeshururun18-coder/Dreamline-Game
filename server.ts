@@ -258,6 +258,76 @@ async function startServer() {
     }
   });
 
+  // 3. In-World AI 3D Creator Studio Blueprint Generator
+  app.post('/api/creator/generate-blueprint', async (req, res) => {
+    try {
+      const { prompt: userPrompt } = req.body ?? {};
+      if (typeof userPrompt !== 'string' || userPrompt.trim().length < 2) {
+        res.status(400).json({ error: 'Please describe the 3D structure or prop you want to build.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      const contents = `Design a detailed, grounded 3D architectural or sculptural object for an open-world scenic 3D game based on this request: "${userPrompt.trim()}".\nCoordinate system: Right-handed Three.js meters, Y-up, ground plane at Y = 0. Keep overall footprint within X: [-7..7], Z: [-7..7], Y: [0..14]. Use 10 to 32 composed primitive parts (box, cylinder, sphere, cone, torus, arch, ramp, lantern, tree, crystal, fountain) that visually lock together cleanly with no floating disconnected pieces. Use harmonious real-world hex colors in colorHex (e.g. #e2e8f0, #b45309, #0ea5e9) and emissiveHex where lamps/beacons belong.`;
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents,
+        config: {
+          systemInstruction:
+            'You are a senior 3D technical artist for DREAMLINE. Return a clean, richly detailed composite 3D blueprint JSON object using Three.js primitive parts resting solidly on Y=0. Never return empty parts. Keep names short and evocative, include a Tamil translation in tamilName, and a crisp 1-sentence description.',
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING, description: 'Short title (2-4 words).' },
+              tamilName: { type: Type.STRING, description: 'Tamil script name.' },
+              description: { type: Type.STRING, description: 'One-sentence description.' },
+              parts: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    kind: {
+                      type: Type.STRING,
+                      enum: ['box', 'cylinder', 'sphere', 'cone', 'torus', 'arch', 'ramp', 'lantern', 'tree', 'crystal', 'fountain'],
+                    },
+                    x: { type: Type.NUMBER },
+                    y: { type: Type.NUMBER },
+                    z: { type: Type.NUMBER },
+                    sx: { type: Type.NUMBER },
+                    sy: { type: Type.NUMBER },
+                    sz: { type: Type.NUMBER },
+                    rotY: { type: Type.NUMBER },
+                    colorHex: { type: Type.STRING },
+                    roughness: { type: Type.NUMBER },
+                    metalness: { type: Type.NUMBER },
+                    emissiveHex: { type: Type.STRING },
+                    emissiveIntensity: { type: Type.NUMBER },
+                  },
+                  required: ['kind', 'x', 'y', 'z', 'sx', 'sy', 'sz', 'colorHex'],
+                },
+              },
+            },
+            required: ['name', 'tamilName', 'description', 'parts'],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Empty response from 3D Creator Studio AI.' });
+        return;
+      }
+      const parsed = JSON.parse(rawText);
+      res.json(parsed);
+    } catch (err) {
+      const { status, message } = getUpstreamErrorMessage(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

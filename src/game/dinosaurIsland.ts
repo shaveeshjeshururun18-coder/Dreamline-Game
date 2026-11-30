@@ -1,4 +1,7 @@
 import type { AabbCollider } from './terrain';
+import { isInsideAdventureBridgeFootprint } from './adventureSkyBridge';
+import { isOnDinoWildlifeBridge } from './dinoWildlifeBridge';
+import { isOnWildlifeIsland } from './wildlifeIsland';
 import type {
   DinosaurIslandHudState,
   DinosaurTriangleTrackHudState,
@@ -66,10 +69,10 @@ export const DINOSAUR_NORTH_ARRIVAL_SPAWN = {
   heading: 0,
 } as const;
 
-// Island Rescue Helipad tucked into a lush south clearing just inside the South Grand Gate
+// Island Rescue Helipad tucked cleanly in the Northern Visitor Operations Compound (backside)
 export const DINOSAUR_ISLAND_HELIPAD_POS = {
   x: 526.0,
-  z: 377.0,
+  z: 27.0,
   heading: 0.45,
 } as const;
 
@@ -86,18 +89,46 @@ export const DINOSAUR_RIVER_END_LZ = 228.0;
 // 4 Walkable Timber Bridges spanning the flowing forest river (aligned with Triangle Track North & SE crossings!)
 export const DINOSAUR_RIVER_BRIDGE_LZS = [-84, 56, 128, 184] as const;
 
-// Local island landmarks across Grand Jurassic Park Island (offsets from DINOSAUR_ISLAND_CENTER)
+// City-Facing WEST FRONT Grand Ocean Approach Bridge & Waterfront Welcome Promenade!
+// Spans seamlessly along the WNW Railway Gate axis from outer waterfront (dist 284m) right through
+// West Railway Arrival Gate (r = 212m) into the inner West Welcome Fountain Plaza (r = 172m)
+// so ocean waves NEVER lap into the front gate and visitors/vehicles cross dry and grandly!
+export const DINOSAUR_WEST_FRONT_AXIS_ANGLE = Math.atan2(
+  DINOSAUR_HEADLAND_CENTER.z - DINOSAUR_ISLAND_CENTER.z,
+  DINOSAUR_HEADLAND_CENTER.x - DINOSAUR_ISLAND_CENTER.x
+);
+
+export const DINOSAUR_WEST_FRONT_BRIDGE_BOUNDS = {
+  axisAngle: DINOSAUR_WEST_FRONT_AXIS_ANGLE,
+  innerRadius: 170.0, // Meets West Welcome Fountain Promenade inside the island
+  outerRadius: 286.0, // Extends across the channel toward the city/railway headland
+  halfWidth: 11.5, // Wide 23m walkable + drivable boulevard deck
+  plazaInnerRadius: 256.0,
+  plazaOuterRadius: 286.0,
+  plazaHalfWidth: 17.5, // 35m wide City-Facing Waterfront Arrival Plaza
+  deckY: 2.05,
+} as const;
+
+// Western Scenic Tributary River flowing Eastward from the West Front Gardens (lx = -168)
+// through Raptor Valley & Herbivore Terrace straight into Crystal Lake (lx = +16)!
+export const DINOSAUR_WEST_RIVER_START_LX = -168.0;
+export const DINOSAUR_WEST_RIVER_END_LX = 18.0;
+export const DINOSAUR_WEST_RIVER_BRIDGE_LXS = [-142, -88, -32] as const;
+
+// Local island landmarks across Grand Jurassic Park Island (FRONT <-> BACK SWAPPED for wild forest arrival!)
+// South Front (+lz) opens directly into wild prehistoric mountain forest, Glass Observation Pavilion & herbivore valleys;
+// North Back (-lz) houses the Visitor Center Rotunda, T-Rex Fossil Atrium, Hostel Resort, Research Lab & Helipad!
 export const SSJ_ISLAND_LANDMARKS = {
-  entranceArch: { lx: 0, lz: 212 }, // Colossal Swinging South Grand Entrance Gate built into the 360° Boundary Wall!
-  hostelPlaza: { lx: -72, lz: 84 },
-  glassPavilion: { lx: -94, lz: -74 },
-  skeletonMuseum: { lx: 0, lz: 112 }, // Jurassic Park Rotunda Visitor Center & T-Rex Fossil Atrium along Grand Avenue
-  researchLab: { lx: -24, lz: -124 },
+  entranceArch: { lx: 0, lz: 212 }, // Colossal Swinging South Grand Entrance Gate opening into Primeval Mountain Forest!
+  hostelPlaza: { lx: -72, lz: -84 }, // Moved to North-West Visitor Backside Terrace
+  glassPavilion: { lx: -94, lz: 74 }, // Moved to South-West Forest Overlook Ridge
+  skeletonMuseum: { lx: 0, lz: -112 }, // Moved to North Backside Visitor Center Rotunda & T-Rex Fossil Atrium
+  researchLab: { lx: 64, lz: -124 }, // North-East Genomic Research Facility tucked by Waterfall Ridge
   waterfallCliff: { lx: 44, lz: -176 }, // Towering 28m Northern Volcanic Waterfall Gorge feeding the River!
   crystalLake: { lx: 34, lz: -20 }, // Gleaming 76m × 56m Jurassic Crystal Lake
-  helipad: { lx: -34, lz: 182 },
-  wildlifeValley: { lx: -96, lz: -14 }, // Living 21-species Wildlife Sanctuary valley inside the island!
-  trexValley: { lx: 18, lz: 158 }, // Colossal T-Rex Canyon & Grand Entrance Meadow right inside the South Grand Gate!
+  helipad: { lx: -34, lz: -168 }, // Moved to North Visitor Operations Compound
+  wildlifeValley: { lx: -96, lz: -14 }, // Living Wildlife Sanctuary valley inside the western forest!
+  trexValley: { lx: 62, lz: 48 }, // Dedicated Central-East T-Rex Canyon Paddock (separated from arrival gate & herbivore meadows!)
 } as const;
 
 // =========================================================================
@@ -187,9 +218,9 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_grand_gate',
     order: 1,
     trackT: 0.0,
-    name: 'Grand Gate & Visitor Rotunda Plaza',
-    shortName: 'Grand Gate',
-    subtitle: 'Colossal swinging Jurassic gate, Rotunda Museum & T-Rex Fossil Atrium',
+    name: 'Primeval Forest Gate & Mountain Valley',
+    shortName: 'Forest Gate',
+    subtitle: 'Colossal swinging Jurassic gate opening straight into wild mountain forest & herbivore meadows',
     lx: 0,
     lz: 158,
     accentHex: '#FACC15',
@@ -198,9 +229,9 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_wildlife_valley',
     order: 2,
     trackT: 1 / 6,
-    name: 'Hostel Resort & Wildlife Valley',
-    shortName: 'Wildlife Valley',
-    subtitle: 'Jungle resort terrace & 21-species living wildlife sanctuary meadow',
+    name: 'Glass Pavilion & Emerald Herbivore Valley',
+    shortName: 'Herbivore Valley',
+    subtitle: 'Jungle glass overlook ridge & peaceful herbivore grazing meadow',
     lx: -63,
     lz: 37,
     accentHex: '#4ADE80',
@@ -209,9 +240,9 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_glass_pavilion',
     order: 3,
     trackT: 2 / 6,
-    name: 'Glass Pavilion & Railway Gate Ridge',
-    shortName: 'Glass Pavilion',
-    subtitle: 'Pan-tropical glass dome & West Ocean Railway Arrival Gate',
+    name: 'West Raptor Forest & Railway Ridge',
+    shortName: 'Raptor Forest',
+    subtitle: 'Deep western jungle predator territory & West Ocean Railway Arrival Gate',
     lx: -126,
     lz: -84,
     accentHex: '#38BDF8',
@@ -220,9 +251,9 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_volcanic_falls',
     order: 4,
     trackT: 3 / 6,
-    name: 'Volcanic Waterfall Gorge & Genomic Lab',
-    shortName: 'Volcanic Falls',
-    subtitle: '28m northern volcanic waterfall cliff, research lab & timber bridge',
+    name: 'Visitor Center Rotunda & Volcanic Falls',
+    shortName: 'Visitor Rotunda',
+    subtitle: 'Jurassic Visitor Rotunda, T-Rex Fossil Atrium, Hostel, Lab & 28m Volcanic Waterfall',
     lx: 0,
     lz: -84,
     accentHex: '#FB923C',
@@ -231,7 +262,7 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_crystal_lake',
     order: 5,
     trackT: 4 / 6,
-    name: 'Crystal Lake & Flowing River Overlook',
+    name: 'Crystal Lake & Spinosaurus Lagoon',
     shortName: 'Crystal Lake',
     subtitle: 'Turquoise freshwater Crystal Lake, flowing river & Spinosaurus cove',
     lx: 126,
@@ -242,9 +273,9 @@ export const DINOSAUR_TRIANGLE_PLACES: readonly DinosaurTrianglePlaceSpec[] = [
     id: 'tri_trex_canyon',
     order: 6,
     trackT: 5 / 6,
-    name: 'T-Rex Canyon & Raptor Ridge',
+    name: 'T-Rex Canyon Paddock & East Crags',
     shortName: 'T-Rex Canyon',
-    subtitle: 'Roaming T-Rex territory, river bridge crossing & Velociraptor trail',
+    subtitle: 'High-voltage T-Rex paddock overlook, volcanic ridge & timber river crossing',
     lx: 63,
     lz: 37,
     accentHex: '#F59E0B',
@@ -547,6 +578,121 @@ export function dinosaurNorthWaterBridgeHeightAt(x: number, z: number): number |
   return DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.deckY;
 }
 
+/**
+ * Projects world point (x, z) into local coordinates along the City-Facing West Front Bridge axis:
+ * - `along` is distance radially outward from DINOSAUR_ISLAND_CENTER along DINOSAUR_WEST_FRONT_AXIS_ANGLE
+ * - `across` is perpendicular signed offset from bridge centerline
+ */
+export function projectToWestFrontBridge(x: number, z: number): { along: number; across: number } {
+  const lx = x - DINOSAUR_ISLAND_CENTER.x;
+  const lz = z - DINOSAUR_ISLAND_CENTER.z;
+  const c = Math.cos(DINOSAUR_WEST_FRONT_AXIS_ANGLE);
+  const s = Math.sin(DINOSAUR_WEST_FRONT_AXIS_ANGLE);
+  return {
+    along: lx * c + lz * s,
+    across: -lx * s + lz * c,
+  };
+}
+
+export function isOnDinosaurWestFrontBridge(x: number, z: number): boolean {
+  const { along, across } = projectToWestFrontBridge(x, z);
+  const b = DINOSAUR_WEST_FRONT_BRIDGE_BOUNDS;
+  const onSpan = along >= b.innerRadius && along <= b.outerRadius && Math.abs(across) <= b.halfWidth;
+  const onPlaza =
+    along >= b.plazaInnerRadius &&
+    along <= b.plazaOuterRadius &&
+    Math.abs(across) <= b.plazaHalfWidth;
+  return onSpan || onPlaza;
+}
+
+export function dinosaurWestFrontBridgeHeightAt(x: number, z: number): number | null {
+  if (!isOnDinosaurWestFrontBridge(x, z)) return null;
+  const { along } = projectToWestFrontBridge(x, z);
+  const b = DINOSAUR_WEST_FRONT_BRIDGE_BOUNDS;
+  // Gentle ramp down into the inner West Front Fountain Plaza (y = 1.88 at along = 170 -> 2.05 at 182)
+  if (along < b.innerRadius + 12.0) {
+    const t = Math.max(0, Math.min(1, (along - b.innerRadius) / 12.0));
+    return 1.88 + t * (b.deckY - 1.88);
+  }
+  // Gentle arch across the ocean water span outside the West Railway Gate (along = 216..256)
+  if (along > 216.0 && along < 256.0) {
+    const u = (along - 216.0) / 40.0;
+    return b.deckY + Math.sin(u * Math.PI) * 0.65;
+  }
+  return b.deckY;
+}
+
+/**
+ * Centerline local-Z of the Western Scenic Tributary River as a function of local-X (lx in [-168..18]).
+ * Flows gracefully from the West Front Promenade Gardens through the western forest into Crystal Lake!
+ */
+export function ssjWestRiverLocalZ(lx: number): number {
+  const t = Math.max(
+    0,
+    Math.min(1, (lx - DINOSAUR_WEST_RIVER_START_LX) / (DINOSAUR_WEST_RIVER_END_LX - DINOSAUR_WEST_RIVER_START_LX))
+  );
+  // Starts near lz = 12 just south of West Front Plaza, curves gently into Crystal Lake (lz = -20)
+  return 14.0 * (1 - t) + -20.0 * t + Math.sin(t * Math.PI * 2.0) * 14.0;
+}
+
+export function ssjWestRiverHalfWidth(lx: number): number {
+  const t = Math.max(
+    0,
+    Math.min(1, (lx - DINOSAUR_WEST_RIVER_START_LX) / (DINOSAUR_WEST_RIVER_END_LX - DINOSAUR_WEST_RIVER_START_LX))
+  );
+  return 4.8 + t * 2.2;
+}
+
+export function ssjWestRiverWaterY(lx: number): number {
+  const t = Math.max(
+    0,
+    Math.min(1, (lx - DINOSAUR_WEST_RIVER_START_LX) / (DINOSAUR_WEST_RIVER_END_LX - DINOSAUR_WEST_RIVER_START_LX))
+  );
+  return 1.05 * (1 - t) + DINOSAUR_LAKE_WATER_Y * t;
+}
+
+export function isOnDinosaurWestRiverBridge(x: number, z: number): boolean {
+  const lx = x - DINOSAUR_ISLAND_CENTER.x;
+  const lz = z - DINOSAUR_ISLAND_CENTER.z;
+  for (const bridgeLx of DINOSAUR_WEST_RIVER_BRIDGE_LXS) {
+    if (Math.abs(lx - bridgeLx) <= 4.4) {
+      const riverCz = ssjWestRiverLocalZ(bridgeLx);
+      const halfSpan = ssjWestRiverHalfWidth(bridgeLx) + 6.5;
+      if (Math.abs(lz - riverCz) <= halfSpan) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function getDinosaurWestRiverBridgeDeckY(x: number, z: number): number | null {
+  const lx = x - DINOSAUR_ISLAND_CENTER.x;
+  const lz = z - DINOSAUR_ISLAND_CENTER.z;
+  for (const bridgeLx of DINOSAUR_WEST_RIVER_BRIDGE_LXS) {
+    if (Math.abs(lx - bridgeLx) <= 4.4) {
+      const riverCz = ssjWestRiverLocalZ(bridgeLx);
+      const halfSpan = ssjWestRiverHalfWidth(bridgeLx) + 6.5;
+      const dist = Math.abs(lz - riverCz);
+      if (dist <= halfSpan) {
+        const arch = Math.cos((dist / halfSpan) * (Math.PI * 0.5)) * 0.9;
+        return Math.max(ssjWestRiverWaterY(bridgeLx) + 1.3, 2.05) + arch;
+      }
+    }
+  }
+  return null;
+}
+
+export function isInDinosaurWestRiver(x: number, z: number, pad = 0): boolean {
+  if (isOnDinosaurWestRiverBridge(x, z) || isOnDinosaurWestFrontBridge(x, z)) return false;
+  const lx = x - DINOSAUR_ISLAND_CENTER.x;
+  const lz = z - DINOSAUR_ISLAND_CENTER.z;
+  if (lx < DINOSAUR_WEST_RIVER_START_LX - 4 || lx > DINOSAUR_WEST_RIVER_END_LX + 4) return false;
+  if (Math.hypot(lx, lz) > DINOSAUR_ISLAND_LAND_RADIUS - 4) return false;
+  const rCz = ssjWestRiverLocalZ(lx);
+  return Math.abs(lz - rCz) <= ssjWestRiverHalfWidth(lx) + pad;
+}
+
 export function isInsideDinosaurIslandLand(x: number, z: number, pad = 0): boolean {
   return (
     Math.hypot(x - DINOSAUR_ISLAND_CENTER.x, z - DINOSAUR_ISLAND_CENTER.z) <=
@@ -605,9 +751,13 @@ export interface SsjDinosaurSpeciesSpec {
 export type SsjDinosaurSpec = SsjDinosaurSpeciesSpec;
 
 /**
- * All 18 iconic dinosaur species roaming across Grand Jurassic Park Island (~470m diameter).
- * Positioned so colossal dinosaurs greet the player immediately upon entering the South Grand Gate (lz ~ 150..210),
- * West Railway Gate, Grand Avenue, Crystal Lake, and the 4 multi-layered rainforest/savanna sceneries!
+ * All 18 iconic dinosaur species spread evenly across separate ecological zones & paddocks
+ * on Grand Jurassic Park Island (~470m diameter):
+ * - South & SW Herbivore Forest Valleys (calm grazers with slow majestic strides)
+ * - Central-East T-Rex Canyon Paddock & East Crag Territory (apex carnivores)
+ * - West Raptor Jungle Ridge (agile pack predators)
+ * - Crystal Lake & River Basin (semi-aquatic Spinosaurus / Baryonyx)
+ * - North-East & North-West Highlands (sauropods, armored grazers, soaring pterosaurs)
  */
 export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
   {
@@ -619,10 +769,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x24170f,
     eyeColor: 0xf59e0b,
     scale: 3.35,
-    localX: 16,
-    localZ: 158,
-    orbitRadius: 28,
-    speed: 1.45,
+    localX: 64,
+    localZ: 52,
+    orbitRadius: 24,
+    speed: 0.72,
   },
   {
     id: 'brachiosaurus',
@@ -633,10 +783,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x3b532c,
     eyeColor: 0xfef08a,
     scale: 4.15,
-    localX: -22,
-    localZ: 174,
-    orbitRadius: 24,
-    speed: 0.95,
+    localX: -36,
+    localZ: 128,
+    orbitRadius: 22,
+    speed: 0.42,
   },
   {
     id: 'triceratops',
@@ -647,10 +797,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xd6c7a9,
     eyeColor: 0xfde047,
     scale: 2.65,
-    localX: -28,
-    localZ: 146,
-    orbitRadius: 22,
-    speed: 1.25,
+    localX: -72,
+    localZ: 112,
+    orbitRadius: 20,
+    speed: 0.55,
   },
   {
     id: 'stegosaurus',
@@ -661,10 +811,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xc26d27,
     eyeColor: 0xfef08a,
     scale: 2.55,
-    localX: 30,
-    localZ: 142,
-    orbitRadius: 22,
-    speed: 1.18,
+    localX: 118,
+    localZ: -18,
+    orbitRadius: 20,
+    speed: 0.52,
   },
   {
     id: 'spinosaurus',
@@ -675,10 +825,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xc94a38,
     eyeColor: 0xf97316,
     scale: 3.45,
-    localX: 38,
-    localZ: 88,
-    orbitRadius: 26,
-    speed: 1.38,
+    localX: 88,
+    localZ: -56,
+    orbitRadius: 22,
+    speed: 0.68,
   },
   {
     id: 'velociraptor',
@@ -689,10 +839,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x38bdf8,
     eyeColor: 0xfacc15,
     scale: 1.75,
-    localX: -14,
-    localZ: 184,
-    orbitRadius: 20,
-    speed: 2.15,
+    localX: -124,
+    localZ: -26,
+    orbitRadius: 22,
+    speed: 1.12,
   },
   {
     id: 'ankylosaurus',
@@ -703,10 +853,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xd9a05b,
     eyeColor: 0xfde68a,
     scale: 2.45,
-    localX: -48,
-    localZ: 118,
-    orbitRadius: 20,
-    speed: 1.12,
+    localX: -54,
+    localZ: 58,
+    orbitRadius: 18,
+    speed: 0.48,
   },
   {
     id: 'parasaurolophus',
@@ -717,10 +867,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xeab308,
     eyeColor: 0xfef08a,
     scale: 2.55,
-    localX: 22,
-    localZ: 172,
-    orbitRadius: 24,
-    speed: 1.55,
+    localX: 28,
+    localZ: 122,
+    orbitRadius: 22,
+    speed: 0.68,
   },
   {
     id: 'pteranodon',
@@ -731,11 +881,11 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xea580c,
     eyeColor: 0xfacc15,
     scale: 2.75,
-    localX: 0,
-    localZ: 145,
-    orbitRadius: 72,
-    speed: 1.25,
-    altitude: 21,
+    localX: -12,
+    localZ: 74,
+    orbitRadius: 88,
+    speed: 0.85,
+    altitude: 24,
   },
   {
     id: 'mosasaurus',
@@ -749,7 +899,7 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     localX: 235,
     localZ: 190,
     orbitRadius: 34,
-    speed: 1.15,
+    speed: 0.82,
   },
   {
     id: 'diplodocus',
@@ -760,10 +910,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x8ea378,
     eyeColor: 0xfef08a,
     scale: 3.85,
-    localX: -118,
-    localZ: -28,
-    orbitRadius: 26,
-    speed: 0.92,
+    localX: 112,
+    localZ: 76,
+    orbitRadius: 24,
+    speed: 0.42,
   },
   {
     id: 'carnotaurus',
@@ -774,10 +924,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x1c1917,
     eyeColor: 0xf97316,
     scale: 2.65,
-    localX: 64,
-    localZ: 44,
-    orbitRadius: 24,
-    speed: 1.65,
+    localX: 138,
+    localZ: -64,
+    orbitRadius: 22,
+    speed: 0.88,
   },
   {
     id: 'allosaurus',
@@ -788,10 +938,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xd97706,
     eyeColor: 0xfacc15,
     scale: 2.75,
-    localX: -54,
-    localZ: 56,
-    orbitRadius: 26,
-    speed: 1.52,
+    localX: -102,
+    localZ: -98,
+    orbitRadius: 24,
+    speed: 0.82,
   },
   {
     id: 'dilophosaurus',
@@ -802,10 +952,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xfacc15,
     eyeColor: 0xfde047,
     scale: 1.95,
-    localX: 12,
-    localZ: 190,
+    localX: -138,
+    localZ: 34,
     orbitRadius: 18,
-    speed: 1.85,
+    speed: 0.96,
   },
   {
     id: 'pachycephalosaurus',
@@ -816,10 +966,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xfde68a,
     eyeColor: 0xfef08a,
     scale: 2.15,
-    localX: -138,
-    localZ: -18,
-    orbitRadius: 22,
-    speed: 1.48,
+    localX: -48,
+    localZ: -134,
+    orbitRadius: 20,
+    speed: 0.68,
   },
   {
     id: 'therizinosaurus',
@@ -830,10 +980,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0xf59e0b,
     eyeColor: 0xfbbf24,
     scale: 2.85,
-    localX: -24,
-    localZ: -64,
-    orbitRadius: 22,
-    speed: 1.25,
+    localX: 74,
+    localZ: -138,
+    orbitRadius: 20,
+    speed: 0.62,
   },
   {
     id: 'baryonyx',
@@ -844,10 +994,10 @@ export const SSJ_DINOSAUR_SPECIES: readonly SsjDinosaurSpeciesSpec[] = [
     accentColor: 0x0d9488,
     eyeColor: 0x5eead4,
     scale: 2.6,
-    localX: 44,
-    localZ: 128,
-    orbitRadius: 22,
-    speed: 1.42,
+    localX: 76,
+    localZ: 126,
+    orbitRadius: 20,
+    speed: 0.72,
   },
   {
     id: 'quetzalcoatlus',
@@ -926,7 +1076,8 @@ export function isOnDinosaurIsland(x: number, z: number): boolean {
       DINOSAUR_ISLAND_RADIUS ||
     Math.hypot(x - DINOSAUR_HEADLAND_CENTER.x, z - DINOSAUR_HEADLAND_CENTER.z) <= 26.0 ||
     isOnDinosaurMarinaPier(x, z) ||
-    isOnDinosaurNorthWaterBridge(x, z)
+    isOnDinosaurNorthWaterBridge(x, z) ||
+    isOnDinosaurWestFrontBridge(x, z)
   );
 }
 
@@ -1300,17 +1451,23 @@ export function stepSafariCarState(
     const startedOnDino =
       Math.hypot(car.x - DINOSAUR_ISLAND_CENTER.x, car.z - DINOSAUR_ISLAND_CENTER.z) <=
         DINOSAUR_ISLAND_LAND_RADIUS + 4 ||
-      isOnDinosaurNorthWaterBridge(car.x, car.z);
+      isOnDinosaurNorthWaterBridge(car.x, car.z) ||
+      isOnDinosaurWestFrontBridge(car.x, car.z) ||
+      isOnDinoWildlifeBridge(car.x, car.z);
 
     if (startedOnDino) {
-      if (!isOnDinosaurNorthWaterBridge(nextX, nextZ)) {
+      if (
+        !isOnDinosaurNorthWaterBridge(nextX, nextZ) &&
+        !isOnDinosaurWestFrontBridge(nextX, nextZ) &&
+        !isOnDinoWildlifeBridge(nextX, nextZ, 2.0) &&
+        !isOnWildlifeIsland(nextX, nextZ)
+      ) {
         const dxCenter = nextX - DINOSAUR_ISLAND_CENTER.x;
         const dzCenter = nextZ - DINOSAUR_ISLAND_CENTER.z;
         const distCenter = Math.hypot(dxCenter, dzCenter);
         const maxLandR = DINOSAUR_ISLAND_LAND_RADIUS - 4.0;
         if (distCenter > maxLandR) {
           if (isOnDinosaurNorthWaterBridge(car.x, car.z)) {
-            // Keep safely inside the North Water Bridge roadway deck rails
             const onPlazaZ =
               nextZ >= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMinZ &&
               nextZ <= DINOSAUR_NORTH_WATER_BRIDGE_BOUNDS.plazaMaxZ;
@@ -1331,7 +1488,12 @@ export function stepSafariCarState(
           }
         }
       }
-    } else if (isBlockedWater && isBlockedWater(nextX, nextZ)) {
+    } else if (
+      isBlockedWater &&
+      isBlockedWater(nextX, nextZ) &&
+      !isInsideAdventureBridgeFootprint(nextX, nextZ, 0.5) &&
+      !isOnDinoWildlifeBridge(nextX, nextZ, 1.5)
+    ) {
       nextX = car.x;
       nextZ = car.z;
       speed *= 0.25;

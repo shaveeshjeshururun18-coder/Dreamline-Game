@@ -5,6 +5,7 @@ import {
   WORLD_PLAYABLE_RADIUS,
   type AabbCollider,
 } from './terrain';
+import { isInsideAdventureBridgeFootprint } from './adventureSkyBridge';
 
 export const CAMPER_HOME_POS = {
   x: ENCHANTED_FOREST_CENTER.x + 3.8,
@@ -102,8 +103,8 @@ export function stepCamperState(
       speed *= -0.2;
     }
 
-    // Keep camper van dry on land
-    if (isWaterAt(nextX, nextZ)) {
+    // Keep camper van dry on land (while allowing full crossing over the Grand Sky Adventure Bridge!)
+    if (isWaterAt(nextX, nextZ) && !isInsideAdventureBridgeFootprint(nextX, nextZ, 0.5)) {
       nextX = x;
       nextZ = z;
       speed *= -0.22;

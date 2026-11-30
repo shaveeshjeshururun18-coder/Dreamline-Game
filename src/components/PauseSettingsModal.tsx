@@ -226,8 +226,8 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
                   <Snowflake className="w-4 h-4 text-[#8DE4FF]" />
                   <span>
                     {hud.iceland.isGiant
-                      ? 'Switch to Small Form (1.68m)'
-                      : 'Switch to Giant Form (23.5m)'}
+                      ? 'Switch to Small Form (1.68m) [I]'
+                      : 'Switch to Giant Form (23.5m) [I]'}
                   </span>
                 </span>
                 <span
